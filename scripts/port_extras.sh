@@ -178,8 +178,9 @@ files_from_base() {
     if [[ -f $b ]]; then mkdir -p "$(dirname "$p")"; cp -f "$b" "$p"; ok "bootanimation.zip from the base"; fi
 
     bver=$(get_prop "$B_FS/product/etc/build.prop" ro.product.build.version.release); bver=${bver%%.*}
-    pver=$(cat "$P_FS/mi_ext/etc/build.prop" "$P_FS/product/etc/build.prop" "$P_FS/system/system/build.prop" 2>/dev/null \
-        | sed -n 's/^ro\.mi\.os\.version\.name=//p' | head -n1)
+    pver=$(for f in "$P_FS/mi_ext/etc/build.prop" "$P_FS/product/etc/build.prop" "$P_FS/system/system/build.prop"; do
+        [[ -f $f ]] && cat "$f"
+    done 2>/dev/null | sed -n 's/^ro\.mi\.os\.version\.name=//p' | head -n1 || true)
     b=$(find "$B_FS/product" -type d -name VoiceTrigger 2>/dev/null | head -n1 || true)
     if [[ -n $b && ${bver:-0} =~ ^[0-9]+$ && ${bver:-0} -lt 16 && ${pver:-} == OS[3-9]* ]]; then
         while IFS= read -r -d '' d; do rm -rf "$d"; n=$((n + 1)); done < <(find "$P_FS/product" "$P_FS/system_ext" -type d -name VoiceTrigger -print0 2>/dev/null)
