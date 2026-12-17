@@ -1,5 +1,7 @@
 # HyperOS Port for POCO F5 (marble)
 
+> **About this repository:** This project started as a fork of [yudharn/Porting-HyperOS-Marble](https://github.com/yudharn/Porting-HyperOS-Marble), but I decided to continue development independently. My goal is clean ROM ports that contain only the fixes needed for proper operation and minor non-invasive modifications (props, removal of unwanted apps); everything else users can apply themselves with modules. The upstream project moved in a different direction — it added a license addendum restricting forks that remove its branding, bundled modified apps (including system apps), and build-time bytecode patching of the framework and services — which I do not want in this project. The hard fork was made from commit [`af3d1b37db82ed4845745c879e24f7339327e528`](https://github.com/yudharn/Porting-HyperOS-Marble/commit/af3d1b37db82ed4845745c879e24f7339327e528), because the very next commit (`e2c45109bf3bc1aad7094f48184c4667d42fad42`) changed the license by adding that branding condition. That condition applies only from that commit onward, so the code forked here was taken under the plain MIT license in effect at `af3d1b3`, and technically everything was done correctly. Many thanks to the upstream author: their repository was an excellent starting point.
+
 This repo is a GitHub Actions workflow that quick-ports HyperOS from other Xiaomi phones to the POCO F5 (marble). Everything runs on GitHub's runners, so you don't need a beefy PC or a Linux box at home. You paste the ROM links, hit Run, wait about 30 minutes, and download the zip.
 
 The output is a zip you can install straight from OrangeFox. Its contents and layout follow the xiaomi.eu ROM on purpose.
@@ -529,6 +531,7 @@ devices/marble/                      marble-specific files
 
 ## Credits
 
+- [yudharn/Porting-HyperOS-Marble](https://github.com/yudharn/Porting-HyperOS-Marble), the upstream project this repository started as a fork of — an excellent starting point
 - [toraidl/hyperos_port](https://github.com/toraidl/hyperos_port) and [toraidl/HyperOS-Port-Python](https://github.com/toraidl/HyperOS-Port-Python), the porting toolkit and references used here
 - [sekaiacg/erofs-utils](https://github.com/sekaiacg/erofs-utils) for extract.erofs
 - xiaomi.eu for the marble base ROM
