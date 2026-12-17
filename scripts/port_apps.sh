@@ -1,44 +1,30 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  port_apps.sh - replace specific apps in the ported ROM with APKs from URLs (build default)
+#  port_apps.sh - replace the camera in the ported ROM with an APK from a URL (build default)
 #  (sourced by port.sh; functions only)
 #
 #  Default (no workflow input/option):
-#    MIUISystemUIPlugin -> miui.systemui.plugin (HyperOS 3 or HyperOS 4 bundled APK, always installed)
-#    YOUTUBE_APK        -> com.google.android.youtube            (Morphe YouTube, always installed)
-#    YOUTUBE_MUSIC_APK  -> app.morphe.android.apps.youtube.music (Morphe YouTube Music, always installed)
-#    GALLERY_APK        -> com.miui.gallery     (empty = use the donor/base gallery)
-#    MEDIAEDITOR_APK   -> com.miui.mediaeditor (empty = not installed; debloat removes it)
 #    CAMERA_APK        -> com.android.camera   (default Camera 6.7.000070.0)
 #
-#  APPS_FROM_URL=false turns the URL installs off (MIUISystemUIPlugin is separate and always installed).
-#  An empty URL (GALLERY_APK="") = skip just that app.
-#  .apk or a bundle (.apkm/.xapk/.apks, base + all splits installed).
+#  APPS_FROM_URL=false turns the camera URL install off.
+#  .apk or a bundle (.apkm/.apks/.xapk, base + all splits installed).
 #
-#  How it works per app:
+#  How it works:
 #    - the app folder with the same package in the ported ROM is found by package name (not folder name),
 #      then REPLACED WHOLE (old APK + old libs + oat dropped). If none exists -> created at the default location.
 #    - native libs are extracted to <folder>/lib/arm64 (+ arm), like Gboard/Chrome
 #    - priv-app: a privapp-permissions allowlist is generated from the APK <uses-permission>s, so
 #      privileged permissions of the new version do not crash system_server on boot (enforce)
 #  Called AFTER debloat and after the devices/ files, so it wins over both
-#  (including MiMediaEditor removed by debloat and MiuiCamera taken from the base).
+#  (including MiuiCamera taken from the base).
 # =============================================================================
 
-YOUTUBE_APK=${YOUTUBE_APK:-https://github.com/yudharn/YouTube-Patched/releases/download/morphe-v2.7.0-dev.4-yt-21.49.128-ytm-9.50.51-gb-18.8.3.1022711984-p5.1.0/YouTube-21.49.128-Morphe-2.7.0-dev.4-ROOT.apk}
-YOUTUBE_MUSIC_APK=${YOUTUBE_MUSIC_APK:-https://github.com/yudharn/YouTube-Patched/releases/download/morphe-v2.7.0-dev.4-yt-21.49.128-ytm-9.50.51-gb-18.8.3.1022711984-p5.1.0/YouTube-Music-9.50.51-Morphe-2.7.0-dev.4-NONROOT.apk}
-GALLERY_APK=${GALLERY_APK-}
-MEDIAEDITOR_APK=${MEDIAEDITOR_APK-}
 CAMERA_APK=${CAMERA_APK-https://github.com/Yudharmdn/boot-melt-rebase/releases/download/boot-melt-rebase/Camera_6.7.000070.0.apk}
 APPS_FROM_URL=${APPS_FROM_URL:-true}
 
 # check URLs early (called from stage 0 in port.sh), so a 404 shows up before a 20 minute build
 apps_check_urls() {
     is_true "$APPS_FROM_URL" || return 0
-    check_url YOUTUBE_APK "$YOUTUBE_APK"
-    check_url YOUTUBE_MUSIC_APK "$YOUTUBE_MUSIC_APK"
-    if [[ -n $GALLERY_APK ]]; then check_url GALLERY_APK "$GALLERY_APK"; fi
-    if [[ -n $MEDIAEDITOR_APK ]]; then check_url MEDIAEDITOR_APK "$MEDIAEDITOR_APK"; fi
     if [[ -n $CAMERA_APK ]]; then check_url CAMERA_APK "$CAMERA_APK"; fi
     return 0
 }
@@ -151,197 +137,9 @@ apps_install() {
     rm -rf "$tmp"
 }
 
-# The donor HyperOS major version decides which bundled MIUISystemUIPlugin is installed:
-# HyperOS 3 -> prebuilts/MIUISystemUIPlugin/HyperOS3-MIUISystemUIPlugin.apk
-# HyperOS 4 -> prebuilts/MIUISystemUIPlugin/HyperOS4-MIUISystemUIPlugin.apk
-# Prints "<major>|<where the version came from>" or returns 1 when no version/SDK is found.
-# Only donor partitions (P_FS) are read; the base ROM is never used for this choice.
-donor_hyperos_major() {
-    local f key v sdk
-    for key in ro.mi.os.version.incremental ro.mi.os.version.name ro.miui.ui.version.name; do
-        for f in "$P_FS/mi_ext/etc/build.prop" "$P_FS/product/etc/build.prop" \
-                 "$P_FS/system/system/build.prop" "$P_FS/system_ext/etc/build.prop"; do
-            [[ -f $f ]] || continue
-            v=$(get_prop "$f" "$key")
-            [[ -n $v ]] || continue
-            case ${v^^} in
-                OS4|OS4.*|HYPEROS*4*|4|4.*)
-                    printf '4|%s %s=%s\n' "${f#"$P_FS"/}" "$key" "$v"; return 0 ;;
-                OS3|OS3.*|HYPEROS*3*|3|3.*)
-                    printf '3|%s %s=%s\n' "${f#"$P_FS"/}" "$key" "$v"; return 0 ;;
-            esac
-        done
-    done
-    sdk=$(get_prop "$P_FS/system/system/build.prop" ro.build.version.sdk)
-    case $sdk in
-        ''|*[!0-9]*) return 1 ;;
-    esac
-    if (( sdk >= 37 )); then
-        printf '4|system/system/build.prop ro.build.version.sdk=%s (fallback; donor OS version prop missing)\n' "$sdk"
-    else
-        printf '3|system/system/build.prop ro.build.version.sdk=%s (fallback; donor OS version prop missing)\n' "$sdk"
-    fi
-}
-
-# Always installed (no workflow input/toggle): replace the donor MIUISystemUIPlugin with the
-# matching bundled APK for HyperOS 3 or HyperOS 4. Runs after debloat/devices and independently
-# of APPS_FROM_URL. A missing/unknown version or package mismatch fails the build loudly.
-systemui_plugin_install() {
-    local pick major source src pkg found
-    if ! pick=$(donor_hyperos_major); then
-        die "MIUISystemUIPlugin: cannot determine donor HyperOS version (looked for ro.mi.os.version.incremental/name, ro.miui.ui.version.name, ro.build.version.sdk); refusing to install the wrong plugin"
-    fi
-    major=${pick%%|*}
-    source=${pick#*|}
-    src="$SCRIPT_DIR/../prebuilts/MIUISystemUIPlugin/HyperOS${major}-MIUISystemUIPlugin.apk"
-    if [[ ! -s $src ]]; then
-        die "MIUISystemUIPlugin: bundled HyperOS $major APK missing ($src)"
-    fi
-    src=$(readlink -f "$src")
-    pkg=$(python3 "$SCRIPT_DIR/apk_index.py" --apk "$src")
-    if [[ $pkg != "miui.systemui.plugin" ]]; then
-        die "MIUISystemUIPlugin: bundled HyperOS $major APK has package '${pkg:-unreadable}', expected miui.systemui.plugin ($src)"
-    fi
-    log "MIUISystemUIPlugin: donor HyperOS $major ($source) -> $(basename "$src")"
-    apps_install systemui_plugin miui.systemui.plugin "$src" product/app/MIUISystemUIPlugin
-    found=$(python3 "$SCRIPT_DIR/apk_index.py" "$P_FS" 2>/dev/null | awk -F'\t' -v p=miui.systemui.plugin '$1 == p {print $2; exit}' || true)
-    if [[ -z $found ]]; then
-        die "MIUISystemUIPlugin: miui.systemui.plugin is not present after install"
-    fi
-    ok "MIUISystemUIPlugin: HyperOS $major plugin installed at $found"
-}
-
-# ------------------------------------------------------------------ Default system APKs
-# Installed unconditionally (no workflow input/toggle), always:
-#   HyperOS 3 vs HyperOS 4 launcher (chosen by donor_hyperos_major), including
-#   XiaomiEUExt (OS3) or HyperLauncherExt (OS4) + KashiMiuiHomeOverlay fallback
-#   Security Center (com.miui.securitycenter) with libs + privapp allowlist
-#   Theme Manager (com.android.thememanager) with libs
-#   Package Installer: MiuiPackageInstaller + GooglePackageInstaller with allowlist
-#   AppVault (com.miui.personalassistant) with libs + privapp allowlist
-# All APKs are bundled byte-for-byte under prebuilts/default_apps/ and installed
-# after debloat/devices, independently of APPS_FROM_URL. Missing files are skipped
-# with a warning; a missing launcher APK for the detected donor generation fails
-# loudly because the wrong launcher must not be silently installed.
-
-# install_overlay_apk <apk> [pkg] : copy a fallback overlay APK into product/overlay
-install_overlay_apk() {
-    local apk=$1
-    [[ -s $apk ]] || return 0
-    apk=$(readlink -f "$apk")
-    if [[ ! -d $P_FS/product ]]; then
-        warn "default_apps: product partition missing, overlay $apk skipped"; return 0
-    fi
-    mkdir -p "$P_FS/product/overlay"
-    cp -f "$apk" "$P_FS/product/overlay/${apk##*/}"
-    chmod 0644 "$P_FS/product/overlay/${apk##*/}"
-    ok "default_apps: overlay ${apk##*/} -> product/overlay/"
-}
-
-# install_privapp_xml <xml> <part> : copy a supplied privapp-permissions XML into <part>/etc/permissions
-install_privapp_xml() {
-    local xml=$1 part=${2:-product}
-    [[ -s $xml ]] || return 0
-    xml=$(readlink -f "$xml")
-    if [[ ! -d $P_FS/$part ]]; then
-        warn "default_apps: $part partition missing, permission XML $xml skipped"; return 0
-    fi
-    mkdir -p "$P_FS/$part/etc/permissions"
-    cp -f "$xml" "$P_FS/$part/etc/permissions/${xml##*/}"
-    chmod 0644 "$P_FS/$part/etc/permissions/${xml##*/}"
-    ok "default_apps: permission XML ${xml##*/} -> $part/etc/permissions/"
-}
-
-# install_launcher_perms <dir> : copy the supplied launcher privapp-permissions XMLs
-install_launcher_perms() {
-    local dir=$1
-    local f
-    for f in "$dir"/privapp-permissions-*.xml "$dir"/privapp_whitelist_*.xml; do
-        [[ -f $f ]] || continue
-        install_privapp_xml "$f" product
-    done
-}
-
-# Default system APKs, always installed (no workflow input/toggle).
-default_apps_install() {
-    local pick major src
-    local pre="$SCRIPT_DIR/../prebuilts/default_apps"
-
-    # ---- Launcher: HyperOS 3 vs HyperOS 4, selected by donor HyperOS major ----
-    if ! pick=$(donor_hyperos_major 2>/dev/null); then
-        warn "default_apps: cannot determine donor HyperOS version -> launcher not replaced"
-    else
-        major=${pick%%|*}
-        if [[ $major == 3 ]]; then
-            src="$pre/launcher/hyperos3/MiuiHome.apk"
-            if [[ ! -s $src ]]; then die "default_apps: HyperOS 3 launcher APK missing ($src)"; fi
-            apps_install launcher_hyperos3 com.miui.home "$src" product/priv-app/MiuiHome
-            local xext="$pre/launcher/hyperos3/XiaomiEUExt.apk"
-            if [[ -s $xext ]]; then apps_install xiaomi_eu_ext eu.xiaomi.ext "$xext" product/priv-app/XiaomiEuExt; fi
-            install_overlay_apk "$pre/launcher/hyperos3/KashiMiuiHomeOverlay.apk"
-        else
-            src="$pre/launcher/hyperos4/MiuiHome.apk"
-            if [[ ! -s $src ]]; then die "default_apps: HyperOS 4 launcher APK missing ($src)"; fi
-            apps_install launcher_hyperos4 com.miui.home "$src" product/priv-app/MiuiHome
-            local hle="$pre/launcher/hyperos4/HyperLauncherExt.apk"
-            if [[ -s $hle ]]; then apps_install hyperlauncherext com.miui.home.kashi.ext "$hle" product/priv-app/HyperLauncherExt; fi
-            install_overlay_apk "$pre/launcher/hyperos4/KashiMiuiHomeOverlay.apk"
-        fi
-        install_launcher_perms "$pre/launcher/hyperos$major"
-        ok "default_apps: HyperOS $major launcher replaced (donor_hyperos_major=$pick)"
-    fi
-
-    # ---- Security Center ----
-    src="$pre/security/MIUISecurityCenter.apk"
-    if [[ -s $src ]]; then
-        apps_install security_center com.miui.securitycenter "$src" product/priv-app/MIUISecurityCenter
-        install_privapp_xml "$pre/security/privapp_whitelist_com.miui.securitycenter.xml" product
-    else
-        warn "default_apps: Security Center APK missing ($src), skipped"
-    fi
-
-    # ---- Theme Manager ----
-    src="$pre/theme/MIUIThemeManager.apk"
-    if [[ -s $src ]]; then
-        apps_install theme_manager com.android.thememanager "$src" product/app/MIUIThemeManager
-    else
-        warn "default_apps: Theme Manager APK missing ($src), skipped"
-    fi
-
-    # ---- Package Installer: Miui + Google ----
-    src="$pre/package_installer/MiuiPackageInstaller.apk"
-    if [[ -s $src ]]; then
-        apps_install package_installer_miui com.miui.packageinstaller "$src" product/priv-app/MiuiPackageInstaller
-    else
-        warn "default_apps: MiuiPackageInstaller APK missing ($src), skipped"
-    fi
-    src="$pre/package_installer/GooglePackageInstaller.apk"
-    if [[ -s $src ]]; then
-        apps_install package_installer_google com.google.android.packageinstaller "$src" product/priv-app/GooglePackageInstaller
-    else
-        warn "default_apps: GooglePackageInstaller APK missing ($src), skipped"
-    fi
-    install_privapp_xml "$pre/package_installer/privapp_whitelist_kashi.miuipkginstaller.xml" product
-
-    # ---- AppVault ----
-    src="$pre/appvault/AppVault.apk"
-    if [[ -s $src ]]; then
-        apps_install appvault com.miui.personalassistant "$src" product/priv-app/MIUIPersonalAssistantPhoneOS2NoBeta
-        install_privapp_xml "$pre/appvault/privapp_whitelist_com.miui.personalassistant.xml" product
-    else
-        warn "default_apps: AppVault APK missing ($src), skipped"
-    fi
-}
-
 apps_from_url() {
-    if ! is_true "$APPS_FROM_URL"; then log "Apps: app replacement from URLs is disabled (APPS_FROM_URL=false)"; return 0; fi
+    if ! is_true "$APPS_FROM_URL"; then log "Apps: camera replacement from URL is disabled (APPS_FROM_URL=false)"; return 0; fi
     mkdir -p "$WORK/apps"
-    apps_install youtube com.google.android.youtube "$YOUTUBE_APK" product/app/YouTube
-    apps_install youtube_music app.morphe.android.apps.youtube.music "$YOUTUBE_MUSIC_APK" product/app/YouTubeMusic
-    if [[ -n $GALLERY_APK ]]; then apps_install gallery com.miui.gallery "$GALLERY_APK" product/priv-app/MiuiGallery
-    else log "Apps: GALLERY_APK empty, using the donor Gallery"; fi
-    if [[ -n $MEDIAEDITOR_APK ]]; then apps_install mediaeditor com.miui.mediaeditor "$MEDIAEDITOR_APK" product/app/MiMediaEditor
-    else log "Apps: MEDIAEDITOR_APK empty, MiMediaEditor not installed"; fi
     if [[ -n $CAMERA_APK ]]; then apps_install camera com.android.camera "$CAMERA_APK" product/priv-app/MiuiCamera
     else log "Apps: CAMERA_APK empty, using the base/donor camera"; fi
     return 0

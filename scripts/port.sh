@@ -49,9 +49,9 @@ RECOVERY_SUPER=${RECOVERY_SUPER:-raw}      # INSTALLER=ours only: raw = images/s
 SUPER_SINGLE=${SUPER_SINGLE:-true}         # INSTALLER=base: true = single images/super.img (raw) | false = super.img.0..N like the base zip
 RECOVERY_IMG=${RECOVERY_IMG:-}              # optional: URL/path of a custom recovery.img (OrangeFox etc.)
 BOOT_IMG=${BOOT_IMG:-}                      # optional: URL/path of a custom boot.img (kernel), replaces the base boot.img
-GBOARD_APK=${GBOARD_APK:-https://github.com/yudharn/YouTube-Patched/releases/download/morphe-v2.7.0-dev.4-yt-21.49.128-ytm-9.50.51-gb-18.8.3.1022711984-p5.1.0/Gboard-18.8.3.1022711984-Morphe-5.1.0-ROOT.apk}  # default Gboard (Morphe) installed as a system keyboard
+GBOARD_APK=${GBOARD_APK:-https://github.com/Yudharmdn/boot-melt-rebase/releases/download/boot-melt-rebase/LatinImeGoogle.apk}  # default stock Gboard installed as a system keyboard
 GBOARD_DIR=${GBOARD_DIR:-product/app/LatinImeGoogle}
-GBOARD_PACKAGE=${GBOARD_PACKAGE:-com.google.android.inputmethod.latin}   # package expected from GBOARD_APK
+GBOARD_PACKAGE=${GBOARD_PACKAGE:-com.charlie.android.inputmethod.latin}   # package expected from GBOARD_APK
 ZIP_LEVEL=${ZIP_LEVEL:-1}
 KEEP_DOWNLOADS=${KEEP_DOWNLOADS:-false}
 DEBLOAT_PACKAGES_FILE=${DEBLOAT_PACKAGES_FILE:-}   # default: <repo>/debloat_packages.txt
@@ -1377,46 +1377,13 @@ donor_is_eu() {
 }
 
 # xiaomi.eu donor specific steps, following toraidl/hyperos_port (is_eu_rom):
-# - the SystemServerImpl constructor in miui-services.jar is emptied (calls the superclass only)
 # - device_info.json (the "About phone" page) is taken from the base
-# shellcheck disable=SC2034  # EU_SS_OK is read by branding_build_host (port_extras.sh)
 eu_fixes() {
-    local jar api res line bj sj
     log "xiaomi.eu donor detected -> xiaomi.eu specific steps"
     if [[ -f $B_FS/product/etc/device_info.json ]]; then
         cp -f "$B_FS/product/etc/device_info.json" "$P_FS/product/etc/device_info.json"
         ok "xiaomi.eu: device_info.json from the base"
     fi
-    if ! is_true "${EU_SYSTEMSERVER_PATCH:-true}"; then log "xiaomi.eu: SystemServerImpl patch disabled (EU_SYSTEMSERVER_PATCH)"; return 0; fi
-    jar=$(find "$P_FS/system_ext" "$P_FS/system/system" -type f -name miui-services.jar 2>/dev/null | head -n1)
-    bj="$TOOLS_DIR/bin/apktool/baksmali-3.0.5.jar"; sj="$TOOLS_DIR/bin/apktool/smali-3.0.5.jar"
-    if [[ -z $jar ]]; then warn "xiaomi.eu: miui-services.jar not found, SystemServerImpl patch skipped"; return 0; fi
-    if ! command -v java >/dev/null || [[ ! -f $bj || ! -f $sj ]]; then
-        warn "xiaomi.eu: java / smali not available -> SystemServerImpl NOT patched (toraidl always patches this for xiaomi.eu donors; bootloop risk)"
-        return 0
-    fi
-    api=$(get_prop "$P_FS/system/system/build.prop" ro.build.version.sdk)
-    python3 "$SCRIPT_DIR/jar_smali_patch.py" --jar "$jar" --cls com/android/server/SystemServerImpl \
-        --baksmali "$bj" --smali "$sj" --api "${api:-34}" --work "$WORK/smali_ss" > "$WORK/eu_patch.log" 2>&1 || true
-    while IFS= read -r line; do
-        case $line in RESULT*|*JAVA_TOOL_OPTIONS*) ;; *) printf '    %s\n' "$line" ;; esac
-    done < "$WORK/eu_patch.log"
-    res=$(sed -n 's/^RESULT //p' "$WORK/eu_patch.log" | tail -n1)
-    case $res in
-        patched*)
-            ok "xiaomi.eu: ${jar#"$P_FS"/}: SystemServerImpl constructor emptied (${res#patched })"
-            EU_SS_OK=1
-            # prebuilt odex/vdex were built from the OLD dex: checksums no longer match -> dropped,
-            # ART uses the dex in the jar (then recompiled automatically by odrefresh)
-            local o
-            while IFS= read -r -d '' o; do
-                rm -f "$o"; log "xiaomi.eu: ${o#"$P_FS"/} dropped (built from the old miui-services.jar)"
-            done < <(find "$(dirname "$jar")/oat" -type f -name 'miui-services.*' -print0 2>/dev/null || true)
-            ;;
-        already*) ok "xiaomi.eu: SystemServerImpl is already minimal, no patch needed"; EU_SS_OK=1 ;;
-        *) warn "xiaomi.eu: SystemServerImpl patch failed (${res:-no result}) -> bootloop risk, see the log" ;;
-    esac
-    rm -rf "$WORK/smali_ss"
 }
 
 patch_port_resources() {
@@ -2088,25 +2055,6 @@ installer_no_wipe() { # pkg
 }
 
 # use the base ROM META-INF as-is, then check every file the installer references is in the package
-# installer_branding <pkg> <version>: "by $ROM_AUTHOR" banner at the start & end of the updater-script (edify ui_print)
-installer_branding() {
-    local us="$1/META-INF/com/google/android/updater-script" who=${ROM_AUTHOR//[\"\\]/} ver=${2//[\"\\]/} tmp
-    [[ -n $who ]] || return 0
-    if [[ ! -f $us ]] || ! grep -qE 'package_(extract|unsparse)_file' "$us"; then
-        log "installer: no edify updater-script, banner '$who' skipped"; return 0
-    fi
-    tmp="$us.new"
-    {
-        printf 'ui_print(" ");\nui_print("==========================================");\n'
-        printf 'ui_print(" HyperOS %s port for %s");\nui_print(" by %s");\n' "$ver" "$TARGET_DEVICE" "$who"
-        printf 'ui_print("==========================================");\nui_print(" ");\n'
-        cat "$us"
-        printf '\nui_print(" ");\nui_print("- Done. HyperOS port by %s");\n' "$who"
-    } > "$tmp"
-    mv -f "$tmp" "$us"
-    ok "installer: banner 'by $who' added to the updater-script"
-}
-
 apply_base_installer() { # pkg
     local pkg=$1 ref missing="" unref="" f n=0
     local us="$pkg/META-INF/com/google/android/updater-script" ub="$pkg/META-INF/com/google/android/update-binary"
@@ -2186,7 +2134,6 @@ write_recovery_pkg() {
         -e "s|@FLASH_RECOVERY@|$flash_rec|g" \
         -e "s|@AB_IMAGES@|${ab[*]}|g" \
         -e "s|@NONAB_IMAGES@|$nonab_found|g" \
-        -e "s|@ROM_AUTHOR@|${ROM_AUTHOR//[\"|\\]/}|g" \
         "$SCRIPT_DIR/update-binary.in" > "$ub"
     if grep -q '@[A-Z_]*@' "$ub"; then die "update-binary placeholder not filled in"; fi
     chmod 0755 "$ub"
@@ -2258,7 +2205,7 @@ main() {
     if [[ -n $BOOT_IMG ]]; then check_url BOOT_IMG "$BOOT_IMG"; fi
     if [[ -n $GBOARD_APK ]]; then check_url GBOARD_APK "$GBOARD_APK"; fi
     if [[ -n ${CHROME_APK:-} ]]; then check_url CHROME_APK "$CHROME_APK"; fi
-    apps_check_urls   # default YouTube/YouTube Music + GALLERY_APK / MEDIAEDITOR_APK / CAMERA_APK
+    apps_check_urls   # CAMERA_APK
     group_end
 
     group_start "1/7 Base ROM ($TARGET_DEVICE)"
@@ -2372,10 +2319,7 @@ main() {
     gms_from_base   # donor without GMS/Play Store -> copy from the base product (GMS_FROM_BASE=auto|true|false)
     patch_port_resources
     apply_device_files
-    apps_from_url      # default YouTube/YouTube Music + Gallery/Editor/Camera from URLs (APPS_FROM_URL), overrides debloat, devices/ and the base
-    systemui_plugin_install  # default HyperOS 3/4 MIUISystemUIPlugin from prebuilts (no option), replaces the donor plugin
-    framework_sigpatch_install  # build-time APK signature bypass patch (framework.jar, services.jar, miui-services.jar)
-    default_apps_install  # default system APKs: launcher (HyperOS 3/4), Security Center, Theme Manager, Package Installer, AppVault
+    apps_from_url      # Camera from URL (APPS_FROM_URL), overrides debloat, devices/ and the base
     browser_fallback   # after debloat: ROM without a browser -> install Chrome (BROWSER_FALLBACK=auto|true|false)
     drop_broken_google_overlays   # GMS static overlays whose package the donor does not ship (issue #2)
     shared_lib_fix # A17 strict multiArch check: workers lose their shared libraries (issue #2)
@@ -2390,8 +2334,6 @@ main() {
     files_from_base
     remove_updater
     if donor_is_eu; then eu_fixes; fi
-    rom_branding   # "by xiaomi.eu" in About phone -> "by $ROM_AUTHOR" (empty ROM_AUTHOR = disabled)
-    ydos_branding  # always on: About phone logo "Xiaomi YDOS" + "By Yudharn" small line
     launcher_home_fix # base POCO brand vs donor launcher: Recents/overview (issue #2)
     rm -rf "${B_FS:?}/product" "$B_FS/config/product_"*
     rm -f "$B_IMG/product.img"
@@ -2486,7 +2428,6 @@ main() {
         if is_true "$SUPER_SINGLE"; then installer_single_super "$pkg"; fi
         if [[ -z $RECOVERY_IMG ]]; then strip_recovery_refs "$pkg"; fi
         apply_base_installer "$pkg"
-        installer_branding "$pkg" "$port_ver"
     else
         if [[ $RECOVERY_SUPER == zst ]]; then
             log "compress super.img -> super.img.zst"

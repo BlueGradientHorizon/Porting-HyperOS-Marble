@@ -106,21 +106,6 @@ on:
         required: false
         default: "https://github.com/Yudharmdn/boot-melt-rebase/releases/download/boot-melt-rebase/Camera_6.7.000070.0.apk"
         type: string
-      gallery_apk_url:
-        description: "MiuiGallery APK URL. Empty = keep the donor Gallery"
-        required: false
-        default: ""
-        type: string
-      mediaeditor_apk_url:
-        description: "MiMediaEditor APK URL. Empty = not installed"
-        required: false
-        default: ""
-        type: string
-      rom_author:
-        description: "Branding: show 'by <name>' under the HyperOS logo in About phone. Empty = off"
-        required: false
-        default: ""
-        type: string
       fit_fallback_erofs:
         description: "If super does not fit: true = rebuild the biggest EXT4 partitions as EROFS automatically | false = fail with a clear message"
         required: false
@@ -176,7 +161,7 @@ env:
   ARCH64_RUNTIME: auto         # auto = donor detected 64-bit-only -> overlay base 32-bit linker+libs into /system | off = keep donor runtime | base32 = force overlay (input arch64_runtime overrides)
   GMS_FROM_BASE: auto          # auto = donor without gms/gsf/Play Store -> copy from the base product | true = always fill in | false = off
   GMS_SCOPE: core              # core = gms + gsf + vending + support apps | all = every com.google.android.* (except WebView/Chrome/keyboards)
-  APPS_FROM_URL: "true"        # install default YouTube/YouTube Music and replace MiuiGallery/MiMediaEditor/MiuiCamera from URLs (empty URL = skip that app); MIUISystemUIPlugin is always installed separately
+  APPS_FROM_URL: "true"        # replace MiuiCamera from its URL (empty URL = skip)
   BROWSER_FALLBACK: auto       # auto = donor ROM (after debloat) without a browser -> install Chrome | true = always | false = off
   CHROME_APK: "https://github.com/Yudharmdn/boot-melt-rebase/releases/download/boot-melt-rebase/com.android.chrome.apkm"               # Chrome APK URL (com.android.chrome; .apkm/.xapk bundles also work). Empty = try Chrome from the base ROM
   CHROME_FROM_BASE: "true"     # CHROME_APK empty -> copy Chrome from the base product if present
@@ -186,11 +171,9 @@ env:
   MILLET_FIX: "true"           # set ro.millet.netlink to the marble value
   RECOVERY_SUPER: raw          # INSTALLER=ours only: raw = images/super.img | zst = compressed
   SUPER_SINGLE: "true"         # INSTALLER=base: single images/super.img (raw) | false = super.img.0..8 like the base zip
-  GBOARD_PACKAGE: com.google.android.inputmethod.latin   # package expected from the bundled default Morphe Gboard APK
+  GBOARD_PACKAGE: com.charlie.android.inputmethod.latin   # package expected from the default stock Gboard APK
   # from the base ROM: overlay = Devices* + Aosp/Miui framework, Settings, biometric, telephony (like toraidl)
   REPLACE_FROM_BASE: "device_features displayconfig overlay camera misound biometric"
-  EU_SYSTEMSERVER_PATCH: "true"  # xiaomi.eu donor: empty the SystemServerImpl constructor (miui-services.jar), like toraidl
-  BRANDING_BUILD_HOST: "true"  # false = do not change ro.build.host even when ROM_AUTHOR is set
   DEBLOAT_PRESET: none         # debloat from debloat_packages.txt only (safe = + remove every data-app)
   DEBLOAT_SAFE_KEEP: "MIUIGallery"   # data-app folders to keep (space separated)
   ZIP_LEVEL: "6"                # 1 = fast/large zip ... 9 = smallest (slower zip stage)
@@ -306,9 +289,6 @@ jobs:
           CRAFTY_PROPS: ${{ inputs.crafty_props }}
           SHARED_LIB_FIX: ${{ inputs.shared_lib_fix }}
           CAMERA_APK: ${{ inputs.camera_apk_url }}
-          GALLERY_APK: ${{ inputs.gallery_apk_url }}
-          MEDIAEDITOR_APK: ${{ inputs.mediaeditor_apk_url }}
-          ROM_AUTHOR: ${{ inputs.rom_author }}
           FIT_FALLBACK_EROFS: ${{ inputs.fit_fallback_erofs }}
         run: |
           set -euo pipefail

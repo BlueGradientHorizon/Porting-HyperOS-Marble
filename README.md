@@ -24,48 +24,22 @@ In short, the ported ROM is put together from two ROMs:
 After merging them, `scripts/port.sh` patches the parts that usually stop a port from booting:
 
 - **Props:** build.prop is adjusted for marble (codename, model, density, and the audio/bluetooth/etc. props from the base).
-- **Device files:** `device_features`, `displayconfig`, the device overlays and MiuiCamera are taken from marble, not the donor (the camera is then replaced by the `camera_apk_url` input, see **Gallery, Editor and Camera from URL** below). The camera's privileged-permission allowlist from marble is copied along with it, otherwise system_server can refuse to boot.
+- **Device files:** `device_features`, `displayconfig`, the device overlays and MiuiCamera are taken from marble, not the donor (the camera is then replaced by the `camera_apk_url` input, see **Camera from URL** below). The camera's privileged-permission allowlist from marble is copied along with it, otherwise system_server can refuse to boot.
 - **More pieces from marble** (the same list [toraidl/hyperos_port](https://github.com/toraidl/hyperos_port) uses): the framework, MIUI framework, Settings, biometric and telephony overlays, which carry the brightness range, camera cutout, rounded corners and fingerprint sensor position, plus MiSound (audio effects tied to the vendor Dolby HAL) and the face unlock app.
 - **Updater removed:** the donor's updater app would offer OTAs built for another phone, and installing one on marble can brick it.
 - **From [HyperOS-Port-Python](https://github.com/toraidl/HyperOS-Port-Python):** the carrier config and SystemUI device overlays, bootanimation, and on an Android 15 base with a HyperOS 3 donor, marble's VoiceTrigger (the donor one crashes there). `ro.miui.density.primaryscale` is dropped and `ro.miui.cust_erofs` is set. If the overlay still points AOD at `com.miui.aod`, it is redirected to the doze service in the donor's SystemUI.
-- **xiaomi.eu donors:** like toraidl, the constructor of `SystemServerImpl` in `miui-services.jar` is emptied so it only calls its parent class, and `device_info.json` comes from marble. The original constructor is printed in the build log so you can see what was removed.
+- **xiaomi.eu donors:** `device_info.json` comes from the base ROM so the About phone page matches marble.
 - **Anti-rollback:** the zip flashes the base ROM firmware. Run `fastboot getvar anti` on the phone and put the number in the `device_anti` input; if it is higher than the base ROM's anti value the build fails instead of risking a brick. Left empty, the check is skipped. If the base zip does not expose its anti value (xiaomi.eu recovery zips usually don't), the build only warns, so compare the numbers manually.
-- **Branding (off by default):** xiaomi.eu's Settings builds the line under the HyperOS logo in About phone as `"by " + ro.build.host`. Set the `rom_author` input to `Yudharn` to point `ro.build.host` at it. On xiaomi.eu donors this only happens when the SystemServerImpl anti-port check was removed, because that check reads the same prop. Set `BRANDING_BUILD_HOST: "false"` to keep the original host even when `ROM_AUTHOR` is set.
 - **VINTF:** the marble vendor is FCM level 6 (Android 12), which Android 17 no longer knows about. The script copies `compatibility_matrix.6.xml` from the base system into `/system/etc/vintf/` of the port (that's the framework side, the VINTF files in `/vendor` and `/odm` are left untouched). It also checks the other direction, making sure everything the vendor's matrix asks for is provided by the framework.
 - **VNDK:** the VNDK v32 APEX is copied from the base into `/system_ext/apex`, and `vendor-ndk 32` is declared in a framework manifest fragment, since newer Android donors don't ship either anymore.
 - **Linker:** every library the vendor/odm binaries need is checked one by one, and the result shows up in the log.
 - **64-bit-only donors:** if the donor ships no 32-bit libs (`ARCH64_FIX=auto` checks `system/lib` and the ABI list), the 64-bit port guide is applied on top of the marble 64-32 vendor: `linker`/`linker_asan` and `vold` from the base, odm/vendor ABI + zygote props, media omx rc/HAL removed, mediaserver import fixed. With the default `arch64_runtime=auto` the base 32-bit `linker` + libs are also overlaid into `/system` as real files (the donor 64-bit runtime APEX itself is kept untouched). Donors that are still 64-32 are left alone. Untested on real hardware.
 - **fstab and vbmeta:** `/data` encryption is removed (in `vendor/etc/fstab.qcom` and in the first-stage fstab inside `vendor_boot`), the partitions in `ext4_partitions` are mounted rw, and verity is disabled in `vbmeta` and `vbmeta_system`.
-- **Keyboard and default apps (always installed, no workflow input/toggle):** Morphe Gboard (`com.google.android.inputmethod.latin`) is installed as a system keyboard, plus Morphe YouTube (`com.google.android.youtube`) and Morphe YouTube Music (`app.morphe.android.apps.youtube.music`). They come from the `yudharn/YouTube-Patched` release links hardcoded in `scripts/port.sh` and `scripts/port_apps.sh`; the URLs are checked in stage 0, native libs are extracted next to the APK, and duplicate folders with the same package are removed. With no other keyboard left, Gboard becomes the default on its own. The Chinese keyboards (Sogou, Baidu, iFlytek) are still removed.
-- **MIUISystemUIPlugin (always installed, no workflow input/toggle):** the donor `miui.systemui.plugin` is replaced by the supplied APK matching the donor HyperOS generation: `HyperOS3-MIUISystemUIPlugin.apk` for HyperOS 3 (`OS3…`) and `HyperOS4-MIUISystemUIPlugin.apk` for HyperOS 4 (`OS4…`). The choice is read only from donor props (`ro.mi.os.version.incremental`, `ro.mi.os.version.name`, `ro.miui.ui.version.name`), with `ro.build.version.sdk` as fallback (37+ = HyperOS 4, older = HyperOS 3); if neither is readable the build fails instead of installing the wrong plugin. Both APKs live under `prebuilts/MIUISystemUIPlugin/`, are copied byte-for-byte with their signatures untouched, and are installed after debloat and `devices/` independently of `APPS_FROM_URL`. If the donor already ships the package, its folder is replaced whole and native libs are extracted; if not, `product/app/MIUISystemUIPlugin` is created. Not tested on a device yet.
-- **Framework signature bypass (build-time):** the `DisableApkSignatureVerification` smali patch logic
-  (from `@kashis_cringey_stuffs`) is applied to the ported ROM's `framework.jar`, `services.jar` and
-  `miui-services.jar` at build time via `scripts/framework_sigpatch.py`. No APK is installed into the ROM;
-  the framework jars are modified directly so APK signature verification is bypassed for updated /
-  sideloaded system apps. XdConfig.smali is injected into `framework.jar`. Fails loudly if the toolchain
-  (java + baksmali/smali 3.0.5) is missing or a target class/method is not found. Controlled by
-  `FRAMEWORK_SIGPATCH=auto|true|false` (default `auto`, off when java/smali are unavailable).
-- **Default system APKs (always installed, no workflow input/toggle):** the following APKs are bundled
-  byte-for-byte under `prebuilts/default_apps/` and installed into the ported ROM after debloat/`devices/`,
-  independently of `APPS_FROM_URL`. The launcher is chosen by the donor HyperOS major version (same
-  detection as MIUISystemUIPlugin): HyperOS 3 gets the non-Rust HyperOS Launcher (`MiuiHome` + `XiaomiEUExt`
-  + `KashiMiuiHomeOverlay` fallback), HyperOS 4 gets the Rust/Flutter launcher (`MiuiHome` + `HyperLauncherExt`
-  + `KashiMiuiHomeOverlay` fallback). All come from `@kashis_cringey_stuffs` modules:
-    - **Launcher:** `com.miui.home` → `product/priv-app/MiuiHome` (with `eu.xiaomi.ext` → `product/priv-app/XiaomiEuExt`
-      on HyperOS 3, or `com.miui.home.kashi.ext` → `product/priv-app/HyperLauncherExt` on HyperOS 4)
-    - **Security Center:** `com.miui.securitycenter` → `product/priv-app/MIUISecurityCenter` (native libs + privapp allowlist)
-    - **Theme Manager:** `com.android.thememanager` → `product/app/MIUIThemeManager` (native libs)
-    - **Package Installer:** `com.miui.packageinstaller` → `product/priv-app/MiuiPackageInstaller` and
-      `com.google.android.packageinstaller` → `product/priv-app/GooglePackageInstaller` (shared privapp allowlist)
-    - **AppVault:** `com.miui.personalassistant` → `product/priv-app/MIUIPersonalAssistantPhoneOS2NoBeta`
-      (native libs + privapp allowlist)
-  Duplicate copies of the same package are dropped, native libs are extracted next to each APK, and for
-  privileged apps a privapp-permissions allowlist is generated (plus the supplied XMLs are copied in).
-  Not tested on a device yet.
+- **Stock Gboard (always installed, no workflow input/toggle):** stock Gboard (`com.charlie.android.inputmethod.latin`) is installed as a system keyboard from the `Yudharmdn/boot-melt-rebase` release link hardcoded in `scripts/port.sh`; the URL is checked in stage 0, native libs are extracted next to the APK, and duplicate folders with the same package are removed. With no other keyboard left, Gboard becomes the default on its own. The Chinese keyboards (Sogou, Baidu, iFlytek) are still removed.
 - **Google apps from the base:** if the donor has no Play Services, GSF or Play Store (typical for China ROMs), they are copied from the base ROM's product partition (`GMS_FROM_BASE=auto`, `GMS_SCOPE=core`). If the donor already has them, nothing is copied.
 - **Chrome when the donor has no browser:** the debloat list removes Xiaomi's browser, so if nothing browser-like is left, Chrome is installed (`BROWSER_FALLBACK=auto`). It comes from `CHROME_APK` (a link to the APK, or to an `.apkm`/`.apks`/`.xapk` bundle, installed with all its splits), or from the base ROM when that is empty. Chrome only works with a Trichrome library of exactly the same version as the one in the donor, so the build compares them first. On a mismatch Chrome is skipped and the log prints the version the donor provides, so you can pick a matching Chrome.
 - **Broken Google static overlays:** `GoogleExtServicesConfigOverlay.apk` and `ModuleMetadataGoogleOverlay.apk` are dropped when the GMS package they point at (`com.google.android.ext.services`, `com.google.android.modulemetadata`) is not installed in the ROM. The donor's sminus packages do not satisfy them, and the stale overlay kills system_server before zygote (see **Google static overlays** below).
-- **Gallery, Editor and Camera from URL:** only the camera is replaced by default (`camera_apk_url`); `gallery_apk_url` and `mediaeditor_apk_url` are empty, so the donor's Gallery is kept and the Editor (removed by debloat) is not reinstalled. Fill those inputs to replace them too (`APPS_FROM_URL`). The app folder is found by package name and replaced completely, the native libs are extracted next to the APK, and for privileged apps a permission allowlist is generated from the APK, so a newer version can't crash system_server on boot. This runs after debloat and after the `devices/` files, so it wins over both (and over the camera taken from marble). If the package inside the APK isn't the expected one, the donor app is left alone.
+- **Camera from URL:** the camera is replaced by `camera_apk_url` (`APPS_FROM_URL=false` turns this off). The app folder is found by package name and replaced completely, the native libs are extracted next to the APK, and for privileged apps a permission allowlist is generated from the APK, so a newer version can't crash system_server on boot. This runs after debloat and after the `devices/` files, so it wins over both (and over the camera taken from marble). If the package inside the APK isn't the expected one, the donor app is left alone.
 - **device_features unlock:** a few extra features are switched on in `marble.xml` and `marblein.xml` (smart FPS at the highest refresh rate, default eye-care mode, AOD fullscreen/always-on). Use the `unlock_features` input to change the list, or `none` to turn it off.
 - **Debloat:** unneeded apps are removed based on `debloat_packages.txt`.
 - **boot.img:** `boot_img_url` is empty by default, so the stock marble kernel from the base ROM is kept: the safest choice for a first flash. Paste the Melt-Rebase URL (`Yudharmdn/boot-melt-rebase`, see the input table) to replace it with a custom kernel. The build checks that a custom boot.img still has a ramdisk (marble has no init_boot, so first-stage init lives there) and that the kernel is the same 5.10 series as the base. The modules in `vendor_boot` and `vendor_dlkm` are built for the base kernel, so if only the sublevel differs (for example 5.10.236 vs 5.10.270) the build just prints a warning. If the screen or touch is dead after boot, look for `disagrees about version` or `version magic` in `dmesg`.
@@ -110,9 +84,6 @@ A few things are done this way on purpose:
 | `crafty_props` | optional CraftyOS RC1.0 props from issue #9: `off` (default) keeps them out, `true` applies the safe subset (scheduler/minfree, perf HAL/input boost, audio HIFI/offload, haptics). Props marked not recommended or risky are never added |
 | `boot_img_url` | custom `boot.img` (kernel). Empty (default) = stock marble kernel from the base ROM, the safest choice for a first flash. For the Melt-Rebase kernel, paste its URL: `https://github.com/Yudharmdn/boot-melt-rebase/releases/download/boot-melt-rebase/boot.img` |
 | `camera_apk_url` | `MiuiCamera` APK to install. The default replaces the donor camera with a working one. Empty = keep the camera from the base/donor |
-| `gallery_apk_url` | `MiuiGallery` APK to install. Empty = keep the donor Gallery (default) |
-| `mediaeditor_apk_url` | `MiMediaEditor` APK to install. Empty = not installed (default; debloat removes it) |
-| `rom_author` | shows `by <name>` under the HyperOS logo in About phone. Empty = off (default) |
 | `fit_fallback_erofs` | `false` = when super does not fit the build fails with a clear message. `true` = rebuild the biggest EXT4 partitions as EROFS automatically |
 | `debloat` | extra paths to remove, space separated. Can be left empty |
 | `unlock_features` | extra `device_features` entries as `name:type:value`, space separated. Empty = script defaults, `none` = turn off |
@@ -124,7 +95,7 @@ A few things are done this way on purpose:
 
 4. Wait for it to finish, then grab the zip from the **Artifacts** section of the run page. The zip is kept for 90 days. If the build fails, the working logs are uploaded as a separate artifact for 7 days.
 
-Always installed with **no workflow input/option**: Morphe Gboard (system keyboard), Morphe YouTube, Morphe YouTube Music, the donor-matching MIUISystemUIPlugin APK (HyperOS 3 or HyperOS 4), the default system APKs (HyperOS 3/4 launcher, Security Center, Theme Manager, Package Installer, AppVault), the build-time framework signature bypass, and the Xiaomi YDOS About phone branding (below).
+Installed without a workflow input/option: stock Gboard (system keyboard) and the working MiuiCamera APK (replaces the donor camera, `camera_apk_url` default). Chrome is installed automatically when the donor has no browser left after debloat (`BROWSER_FALLBACK=auto`).
 
 If the build fails, open the **Port ROM** step in the log. Every stage has a header (0/7 through 7/7), and the `[warn]` or `[fail]` lines usually point right at the problem.
 
@@ -150,7 +121,7 @@ These live in the `env:` block of `.github/workflows/port-hyperos.yml` (the defa
 | `BROWSER_FALLBACK` | `auto` | `auto` installs Chrome only if the donor has no browser after debloat, `true` always, `false` never |
 | `CHROME_APK` | link to `com.android.chrome.apkm` | where Chrome comes from. Empty = try the base ROM. Needs a Trichrome version that matches the donor |
 | `CHROME_FROM_BASE` | `true` | when `CHROME_APK` is empty, copy Chrome from the base ROM if it has one |
-| `APPS_FROM_URL` | `true` | install default YouTube/YouTube Music and replace Gallery, Editor and Camera with the URLs from the inputs above. `false` turns these URL installs off (Gboard, MIUISystemUIPlugin and the default system APKs are separate and always installed) |
+| `APPS_FROM_URL` | `true` | replace the Camera with the URL from the input above. `false` turns this URL install off (stock Gboard is separate and always installed) |
 | `PORT_PARTITIONS` | `system system_ext product mi_ext` | partitions taken from the donor. Keep `mi_ext`: when it is missing from the list the base `mi_ext` is kept as-is, and on a cross-version port it shadows the ported product at runtime (stale priv-apps, 0-byte stubs, overlayfs mounts). The build warns when `mi_ext` is not in the list |
 | `ARCH64_FIX` | `auto` | `auto` applies the 64-bit guide only when the donor is detected 64-bit-only (no `armeabi-v7a` in the abilist and/or empty `system/lib`). `true` forces it, `false` turns it off |
 | `ARCH64_COPY_LIB` | `auto` | `auto` copies the base `system/lib` + `system_ext/lib` 32-bit libs only where the donor has none. `true` overwrites everything, `false` copies nothing |
@@ -161,9 +132,8 @@ These live in the `env:` block of `.github/workflows/port-hyperos.yml` (the defa
 | `CRAFTY_PROPS` | `off` | optional CraftyOS RC1.0 props from issue #9: `off` leaves the build unchanged, `true` applies only the safe subset (scheduler/affinity/minfree, perf HAL/input boost, audio HIFI/offload, haptics) and never the not-recommended/risky props (privapp=log, debug.*, thermal limit, density 440, hibernate, display cwb/svi, safemedia bypass, SF timers, branding). The workflow input `crafty_props` sets this |
 | `AI_KEY_FIX` | `auto` | sets `input_shortcut_support_ai_key=false` in the donor `mi_ext` cust features so Settings hides the **AI button** row: `auto` for marble only, `true` always, `false` off. Environment only: GitHub caps the dispatch form at 25 inputs, so the form has no field for it |
 | `CELLBROADCAST_FROM_BASE` | `auto` | copies `com.android.cellbroadcastreceiver` (and its privapp allowlist) from the base when the donor only ships the cell broadcast service: `auto`, `true`, `false`. Environment only, same 25-input cap |
-| `FRAMEWORK_SIGPATCH` | `auto` | build-time APK signature bypass patch for `framework.jar`, `services.jar` and `miui-services.jar` (from `DisableApkSignatureVerification`): `auto` runs when java + baksmali/smali are available, `true` requires them and fails the build if missing, `false` turns it off. Environment only (no workflow input due to the 25-input cap) |
 
-The camera/boot links in the defaults point to the `Yudharmdn/boot-melt-rebase` release and the Gboard/YouTube/YouTube Music links point to the `yudharn/YouTube-Patched` release. The links are checked in stage 0/7, so a dead link fails the build in seconds instead of after 20 minutes. Links must be direct HTTP(S) URLs; Google Drive or MediaFire share pages are not supported (the HTML page would be downloaded instead of the file). There is also `APPS_FORCE=true` (script only) to install an APK whose package name is not the expected one, and `CHROME_FORCE=true` to install Chrome even when the Trichrome version does not match (it will not run).
+The camera, boot and stock Gboard links in the defaults point to the `Yudharmdn/boot-melt-rebase` release. The links are checked in stage 0/7, so a dead link fails the build in seconds instead of after 20 minutes. Links must be direct HTTP(S) URLs; Google Drive or MediaFire share pages are not supported (the HTML page would be downloaded instead of the file). There is also `APPS_FORCE=true` (script only) to install an APK whose package name is not the expected one, and `CHROME_FORCE=true` to install Chrome even when the Trichrome version does not match (it will not run).
 
 ### Does it work with an Android 16 donor?
 
@@ -327,14 +297,6 @@ Deliberately **not** included, because they are "not recommended" in #9 or remov
 
 The default build is unchanged (`off`). The build log lists what was applied and reminds that the excluded props were intentionally left out.
 
-### Xiaomi YDOS branding (always on)
-
-About phone shows a **Xiaomi YDOS** logo with **`By Yudharn`** as the small line below it in the version card. This is always applied and has no workflow input, env switch or toggle.
-
-- **Logo:** the About phone title is not a string resource. `MiuiVersionCard` draws it from `res/drawable*/xiaomi_os_logo*` (normal, `_new`, `_new_lite`, and the `drawable-night-*` variants). The port scans the donor `Settings.apk`, keeps each variant's fill colors (so the dark/light/lite versions stay readable), and builds a small static RRO (`YdosSettingsOverlay.apk`, package `com.ydos.settings.overlay`, target `com.android.settings`) that replaces those drawable names with the `Xiaomi YDOS` vector from `scripts/ydos_logo.xml`. The overlay is installed in `product/overlay` and signed with the build's test key; `Settings.apk` itself is not modified, so its platform signature stays intact.
-- **Small line:** `getMiuiVersionInCard` returns `ro.miui.cust_incremental` verbatim when it is non-empty, so the build writes `By Yudharn` there (and keeps any other build.prop that already defines the key in sync). `By Yudharn` has no version digits, so `getSimpleOSVersion`'s four-part version regex leaves it unchanged; no version prop lookup or zero-width guard is needed. The donor's original version prop is kept untouched.
-- **Checks and limits:** the build logs every replaced drawable and warns loudly (and logs `applied partially`) if no `product/etc/build.prop` / `system/system/build.prop` target exists, the prop cannot be written, no `Settings.apk` is found, no `xiaomi_os_logo*` drawable exists, or the overlay cannot be built/signed/verified. A failed step never reports success. HyperOS 4 donor Settings (`OS4.0.27.0.XFRCNXM`) was extracted and inspected to confirm the five drawable entries and the `getMiuiVersionInCard` flow; HyperOS 3 uses the same Settings resource and version flow, but a HyperOS 3 `Settings.apk` has not been inspected locally. There has been no on-device flash test yet.
-
 ### Google static overlays for packages the donor does not ship
 
 Some GMS builds place `GoogleExtServicesConfigOverlay.apk` and `ModuleMetadataGoogleOverlay.apk` in `product/overlay`. They point framework resources at `com.google.android.ext.services` and `com.google.android.modulemetadata`. A donor that only carries the sminus variants (`com.android.ext.services`, `com.android.modulemetadata`) makes system_server die before zygote:
@@ -411,7 +373,7 @@ The build also runs `unzip -t` on the finished zip, so a zip damaged during pack
 Some apps are removed through `debloat_packages.txt`, so a few things are on you:
 
 - **Browser:** Xiaomi's browser is on the debloat list, so Chrome is added from `CHROME_APK` when the donor has no browser. If the build log says Chrome was skipped (Trichrome version mismatch, or no source), there is no browser at all, so have a browser APK ready.
-- **Gallery, Editor and Camera:** only the camera is replaced by default. `gallery_apk_url` and `mediaeditor_apk_url` are empty, so the donor's Gallery stays and the Editor is gone. Fill them to replace those apps too. Whether those versions run well on marble is only known after flashing. Set an input to `""` to keep the donor's (or the base's) app instead.
+- **Camera:** the camera is replaced by default from `camera_apk_url`. Whether that version runs well on marble is only known after flashing. Set the input to `""` to keep the donor's (or the base's) camera instead.
 - **Google apps:** whatever the donor ships stays. xiaomi.eu donors come with Play Store and Play Services, official Chinese OTAs usually don't. The build log lists them under `Google:`.
 - **NFC:** not removed. Nothing in `debloat_packages.txt` touches it. If you want it gone, add the NFC app to that list.
 - **Other things that are gone:** Print, SIM Toolkit, the QR Scanner, Find Device, Joyose (game profiles), the Downloads app UI (the download provider stays), Notes, Music, Sound Recorder, Compass, Health and Mi Share. `debloat_packages.txt` is the full list, and the build log shows what was actually removed.
@@ -483,13 +445,11 @@ scripts/lp_tool.py                   reads super & payload.bin metadata
 scripts/fstab_patch.py               patches fstab
 scripts/prop_merge.py                merges marble props into the port
 scripts/prop_effective.py            shows which props actually apply at boot (init load order)
-scripts/port_extras.sh               AOD overlay, Millet, device_features unlock, material props, AI key, rear screen, cell broadcast, files from base, framework signature bypass (build-time)
+scripts/port_extras.sh               AOD overlay, Millet, device_features unlock, material props, AI key, rear screen, cell broadcast, files from base
 scripts/port_arch64.sh               64-bit-only donor fixes on top of the 64-32 marble vendor (ARCH64_FIX) + experimental 32-bit runtime overlay (ARCH64_RUNTIME)
 scripts/port_gms.sh                  copies Play Services / GSF / Play Store from the base when the donor has none
 scripts/port_chrome.sh               installs Chrome when the donor has no browser (checks the Trichrome version)
-scripts/port_apps.sh                 installs default YouTube / YouTube Music / MIUISystemUIPlugin + default system APKs (launcher HyperOS 3/4, Security Center, Theme Manager, Package Installer, AppVault), replaces Gallery / Editor / Camera from links
-scripts/framework_sigpatch.py        build-time APK signature bypass patcher for framework.jar, services.jar and miui-services.jar (DisableApkSignatureVerification logic, no Java at runtime)
-scripts/jar_smali_patch.py           patches SystemServerImpl in miui-services.jar (xiaomi.eu donors)
+scripts/port_apps.sh                 replaces Camera from a link (enabled by default)
 scripts/device_features_unlock.py    turns on/sets features in device_features/*.xml (also single-file mode for mi_ext cust features)
 scripts/vintf_hal_probe.py           lists the HAL instances a vendor VINTF manifest declares (AIDL/HIDL)
 tests/test_arch64_sync.sh            regression test for the arch64 base/port config path matching
@@ -505,10 +465,7 @@ tests/test_ai_key.sh                  regression test for hiding the AI button c
 tests/test_rear_screen.sh             regression test for dropping the donor rear-screen payload
 tests/test_cellbroadcast.sh           regression test for copying the cell broadcast receiver from the base
 tests/test_vendor_hal_note.sh         regression test for the AIDL-vs-HIDL warnings (IR, vibrator)
-tests/test_ydos_branding.sh           regression test for always-on Xiaomi YDOS logo overlay and "By Yudharn" small line
-tests/test_default_apps.sh            regression test for default Gboard / YouTube / YouTube Music + default system APKs installs with no workflow option
-tests/test_framework_sigpatch.sh      regression test for the build-time framework signature bypass smali patcher
-tests/test_systemui_plugin.sh         regression test for HyperOS 3/4 MIUISystemUIPlugin selection and default install
+tests/test_default_apps.sh            regression test for stock Gboard / camera defaults and removal of bundled modified apps
 scripts/vintf_check.py               checks VINTF, vendor vs framework
 scripts/linker_check.py              checks the libraries vendor needs
 scripts/installer_sanitize.py        makes sure the installer never wipes data
@@ -517,15 +474,9 @@ scripts/apk_index.py                 reads package names from APKs
 scripts/apk_static_lib.py            reads static shared library info (Trichrome) from an APK
 scripts/apk_shared_libs.py           finds 64-bit-only multiArch shared-library APKs (A17 fallback)
 scripts/apk_bundle.py                unpacks an .apkm/.apks/.xapk bundle (base + splits)
-scripts/rom_branding.py              finds "by xiaomi.eu" in app resources and builds the overlay that renames it
-scripts/ydos_branding.py             builds the Xiaomi YDOS About phone logo overlay source from the donor Settings drawables
-scripts/ydos_logo.xml                "Xiaomi YDOS" vector logo used by the always-on branding
 scripts/apk_perms.py                 lists the permissions an APK asks for (builds the privapp allowlist)
 scripts/update-binary.in             fallback installer (when not using the base META-INF)
 debloat_packages.txt                 the debloat list
-prebuilts/MIUISystemUIPlugin/HyperOS3-MIUISystemUIPlugin.apk   bundled HyperOS 3 MIUISystemUIPlugin (credit: @kashis_cringey_stuffs and Mebey)
-prebuilts/MIUISystemUIPlugin/HyperOS4-MIUISystemUIPlugin.apk   bundled HyperOS 4 MIUISystemUIPlugin (credit: @kashis_cringey_stuffs and Mebey)
-prebuilts/default_apps/              default system APKs (launcher HyperOS 3/4, Security Center, Theme Manager, Package Installer, AppVault) + XdConfig.smali for framework signature patch, all from @kashis_cringey_stuffs modules
 devices/marble/                      marble-specific files
 ```
 
@@ -535,8 +486,6 @@ devices/marble/                      marble-specific files
 - [toraidl/hyperos_port](https://github.com/toraidl/hyperos_port) and [toraidl/HyperOS-Port-Python](https://github.com/toraidl/HyperOS-Port-Python), the porting toolkit and references used here
 - [sekaiacg/erofs-utils](https://github.com/sekaiacg/erofs-utils) for extract.erofs
 - xiaomi.eu for the marble base ROM
-- @kashis_cringey_stuffs and Mebey for the MIUISystemUIPlugin APKs (HyperOS 3 and HyperOS 4)
-- @kashis_cringey_stuffs for the HyperOS 3/4 Launcher, Security Center, Theme Manager, Package Installer, AppVault and DisableApkSignatureVerification (framework signature bypass) modules
 
 ---
 

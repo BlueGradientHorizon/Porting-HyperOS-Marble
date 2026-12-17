@@ -98,27 +98,9 @@ jobs:
       - name: CraftyOS prop tweaks regression test
         run: bash tests/test_crafty_props.sh
 
-      - name: Xiaomi YDOS branding regression test
-        # Always-on About phone brand: logo RRO generated from the donor
-        # Settings drawables and "By Yudharn" via ro.miui.cust_incremental.
-        run: bash tests/test_ydos_branding.sh
-
-      - name: Default apps (Gboard / YouTube / YouTube Music + system APKs) regression test
-        # Default-installed apps with no workflow input/toggle.
+      - name: Stock Gboard / camera defaults regression test
+        # Default-installed stock Gboard and camera replacement with no workflow input/toggle.
         run: bash tests/test_default_apps.sh
-
-      - name: Framework signature bypass regression test
-        # Build-time smali patch for framework.jar, services.jar, miui-services.jar
-        # (from DisableApkSignatureVerification @kashis_cringey_stuffs)
-        run: bash tests/test_framework_sigpatch.sh
-
-      - name: Settings APK logo patch regression test
-        # Zip-level About phone logo swap (no apktool rebuild) used by the
-        # Patch Settings APK for YDOS workflow.
-        run: bash tests/test_apk_logo_patch.sh
-
-      - name: MIUISystemUIPlugin HyperOS 3/4 default install regression test
-        run: bash tests/test_systemui_plugin.sh
 
       - name: Repack verification regression test
         # Ubuntu's erofs-utils 1.7.1 is built without libselinux, so it has no
