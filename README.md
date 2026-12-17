@@ -71,20 +71,20 @@ A few things are done this way on purpose:
 
 | Input | What to put there |
 |---|---|
-| `base_rom_url` | link to the xiaomi.eu marble zip (sourceforge). It has to be the recovery zip, since its META-INF is reused as the installer |
+| `base_rom_url` | link to the xiaomi.eu marble zip (sourceforge). Required (no default). It has to be the recovery zip, since its META-INF is reused as the installer |
 | `port_rom_url` | link to the donor's full OTA zip (the one with `payload.bin` inside) |
 | `super_size` | `9663676416` (marble's super size, leave it as is) |
 | `device_anti` | `fastboot getvar anti` on the phone (a number). Empty = skip the check. If the base ROM's anti is lower than the phone's, the build fails instead of flashing older firmware |
 | `ext4_partitions` | default `system system_ext mi_ext vendor odm vendor_dlkm`: these partitions are EXT4 and can be edited directly on the phone. Anything not listed becomes EROFS (read-only). `vendor_dlkm` is rebuilt from the base as EXT4 too. `product` is left out because as EXT4 it alone is ~4.9 GB and super does not fit; add it if you really need product rw, but then you must debloat or drop another partition. If a donor does not fit, the build fails with a message instead of silently switching to EROFS (see *When the super partition is full* below) |
-| `installer` | `base` reuses the META-INF from the base ROM, so the base must be a recovery zip (xiaomi.eu). `ours` builds the installer from the script and also works with a fastboot ROM or an OTA zip base, but has seen less testing |
+| `installer` | `ours` (default) builds the installer from the script and also works with a fastboot ROM or an OTA zip base. `base` reuses the META-INF from the base ROM, so the base must be a recovery zip (xiaomi.eu) |
 | `arch64_runtime` | `auto` (default) auto-detects a 64-bit-only donor (abilist without `armeabi-v7a` and/or empty `system/lib`) and, when detected, directly runs the whole 64-bit process including the experimental 32-bit runtime overlay: keep the donor 64-bit runtime but overlay the base 32-bit linker + libs into `/system` so the base 32-bit vendor HALs can run. `off` keeps the donor runtime untouched (32-bit runtime warnings are expected). `base32` forces the overlay on. Not tested on a device yet |
 | `shared_lib_fix` | Android 17's strict `multiArch` ABI check rejects a donor APK that declares `multiArch=true` but only ships 64-bit native libs on the 64-32 marble target. Such an APK (e.g. `com.xiaomi.continuity.sdkapp`) is not scanned, so packages that require its shared library lose all their libraries (`com.android.phone` then crashes on `ExtTelephonyManager`). `auto` (default) adds a legacy `<library>` mapping for API 37+ donors, `true` always, `false` off |
 | `iorapd` | `persist.sys.stability.PrereadEnable` in the donor product props. `auto` (default) forces it to `false` for Android 17 donors because `iorapd` needs `/dev/iorap_dev`, which the marble 5.10 kernel does not provide (otherwise it crash-loops every ~5 s). `keep` keeps the donor value, `off` forces `false` for any donor |
 | `material_props` | HyperOS 4 **Advanced textures** / **Visual style** props (`persist.sys.background_blur_*`, `bionic_material`). `auto` (default) sets them for Android 16+ donors when the base vendor supports background blur, `true` always, `false` off |
-| `crafty_props` | optional CraftyOS RC1.0 props from issue #9: `off` (default) keeps them out, `true` applies the safe subset (scheduler/minfree, perf HAL/input boost, audio HIFI/offload, haptics). Props marked not recommended or risky are never added |
+| `extra_props` | a set of extra props borrowed from the CraftyOS RC1.0 reference build (issue #9): `true` (default) applies the safe subset (scheduler/minfree, perf HAL/input boost, audio HIFI/offload, haptics), `off` keeps them out. Props marked not recommended or risky are never added |
 | `boot_img_url` | custom `boot.img` (kernel). Empty (default) = stock marble kernel from the base ROM, the safest choice for a first flash. For the Melt-Rebase kernel, paste its URL: `https://github.com/Yudharmdn/boot-melt-rebase/releases/download/boot-melt-rebase/boot.img` |
 | `camera_apk_url` | `MiuiCamera` APK to install. The default replaces the donor camera with a working one. Empty = keep the camera from the base/donor |
-| `fit_fallback_erofs` | `false` = when super does not fit the build fails with a clear message. `true` = rebuild the biggest EXT4 partitions as EROFS automatically |
+| `fit_fallback_erofs` | `true` (default) = rebuild the biggest EXT4 partitions as EROFS automatically when super does not fit. `false` = fail with a clear message |
 | `debloat` | extra paths to remove, space separated. Can be left empty |
 | `unlock_features` | extra `device_features` entries as `name:type:value`, space separated. Empty = script defaults, `none` = turn off |
 | `disable_encryption` | leave it `true` |
@@ -129,7 +129,7 @@ These live in the `env:` block of `.github/workflows/port-hyperos.yml` (the defa
 | `SHARED_LIB_FIX` | `auto` | `auto` adds a legacy shared-library mapping in `system_ext/etc/permissions` for Android 17 donors when a `multiArch` APK has only 64-bit libs, `true` always, `false` off. The workflow input `shared_lib_fix` sets this |
 | `IORAPD` | `auto` | `persist.sys.stability.PrereadEnable`: `auto` sets it to `false` for Android 17 (API 37) donors so `iorapd` does not crash-loop, `off` sets `false` for every donor, `keep` leaves the donor value. The workflow input `iorapd` sets this |
 | `MATERIAL_PROPS` | `auto` | writes the HyperOS 4 material props (`persist.sys.background_blur_*`, `persist.sys.advanced_visual_release`, `persist.sys.bionic_material_supported`) into `product/etc/build.prop`: `auto` only for Android 16+ donors with a blur-capable base, `true` always, `false` off. The workflow input `material_props` sets this |
-| `CRAFTY_PROPS` | `off` | optional CraftyOS RC1.0 props from issue #9: `off` leaves the build unchanged, `true` applies only the safe subset (scheduler/affinity/minfree, perf HAL/input boost, audio HIFI/offload, haptics) and never the not-recommended/risky props (privapp=log, debug.*, thermal limit, density 440, hibernate, display cwb/svi, safemedia bypass, SF timers, branding). The workflow input `crafty_props` sets this |
+| `EXTRA_PROPS` | `true` | a set of extra props borrowed from the CraftyOS RC1.0 reference build (issue #9): `true` applies only the safe subset (scheduler/affinity/minfree, perf HAL/input boost, audio HIFI/offload, haptics), `off` leaves the build unchanged, and the not-recommended/risky props are never added (privapp=log, debug.*, thermal limit, density 440, hibernate, display cwb/svi, safemedia bypass, SF timers, branding). The workflow input `extra_props` sets this |
 | `AI_KEY_FIX` | `auto` | sets `input_shortcut_support_ai_key=false` in the donor `mi_ext` cust features so Settings hides the **AI button** row: `auto` for marble only, `true` always, `false` off. Environment only: GitHub caps the dispatch form at 25 inputs, so the form has no field for it |
 | `CELLBROADCAST_FROM_BASE` | `auto` | copies `com.android.cellbroadcastreceiver` (and its privapp allowlist) from the base when the donor only ships the cell broadcast service: `auto`, `true`, `false`. Environment only, same 25-input cap |
 
@@ -269,15 +269,15 @@ The same logcat review lists problems that a port-time script cannot fix safely.
 - **`micharge` sysfs nodes** (`fan_support`, `board_sensor_temp`, `cell1_volt`, `lpd_update_en`): those nodes do not exist on marble hardware; wired 67 W charging works through the HIDL path.
 - **0-byte APK placeholders**: `apk_stub_note` now lists them (`/system/priv-app/SystemHelper/SystemHelper.apk`, `/product/app/messaging/messaging.apk` in the current donor). They are shipped empty by the donor (xiaomi.eu style stubs); the build reports them instead of inventing an APK, because PackageManager logs `Failed to parse` for each one on every boot.
 
-### Optional CraftyOS RC1.0 prop tweaks
+### Optional extra props (borrowed from CraftyOS RC1.0)
 
-The reference CraftyOS RC1.0 port appends a long list of extra props to `product/etc/build.prop` and `vendor/build.prop`. Issue #9 lists them, including several marked "not recommended" or carrying real trade-offs. This build keeps a **safe subset** behind an opt-in switch, `CRAFTY_PROPS` (workflow input `crafty_props`), which defaults to `off`:
+This build can apply a set of extra props borrowed from the CraftyOS RC1.0 reference port (issue #9). The reference port appends a long list of props to `product/etc/build.prop` and `vendor/build.prop`, including several marked "not recommended" or carrying real trade-offs. This build keeps a **safe subset** behind a switch, `EXTRA_PROPS` (workflow input `extra_props`), which defaults to `true` (set it to `off` to disable):
 
 ```bash
-CRAFTY_PROPS=true ./scripts/port.sh ...   # workflow: crafty_props = true
+EXTRA_PROPS=off ./scripts/port.sh ...    # workflow: extra_props = off
 ```
 
-`CRAFTY_PROPS=true` applies only:
+`EXTRA_PROPS=true` applies only:
 
 - **scheduler / affinity / memory**: `persist.sys.miui_animator_sched.sched_threads=2`, `persist.sys.miui.sf_cores=4-7`, `ro.miui.affinity.sfui/sfre=4-6`, `ro.miui.affinity.sfuireset=0-6`, `persist.sys.minfree_def/6g/8g`, `dalvik.vm.image-dex2oat-threads=8`, `dalvik.vm.image-dex2oat-filter=speed`;
 - **perf HAL / input boost**: `vendor.mm.enable.qcom_parser=16776951`, `persist.vendor.display.miui.composer_boost=4-7`, `persist.vendor.qti.input_boost_freq/ms`, `vendor.perf.gesture_fling_boost.enable=true`, `persist.vendor.cpucore.device_level=3`, `ro.vendor.qti.soc_name/model=sm7475/SM7475`;
@@ -293,7 +293,7 @@ Deliberately **not** included, because they are "not recommended" in #9 or remov
 - `debug.sf.hw=1`, `debug.egl.hw=1`, `debug.hwui.use_hint_manager=true`;
 - `vendor.display.enable_dpps_dynamic_fps=0`, `ro.vendor.display.cwb.supported=1`, `ro.vendor.display.svi=1`, `vendor.display.enable_default_color_mode=1`, `video.disable.ubwc=0`;
 - `audio.safemedia.bypass=true` (DRM/capture policy) and the `ro.surface_flinger.set_*_timer_ms` overrides;
-- the CraftyOS identity/branding props (`ro.product.mod_device`, `ro.mi.xms.version.incremental`, `ro.miui.build.region`, ...), which describe another device rather than a tweak.
+- the identity/branding props of the CraftyOS reference build (`ro.product.mod_device`, `ro.mi.xms.version.incremental`, `ro.miui.build.region`, ...), which describe another device rather than a tweak.
 
 The default build is unchanged (`off`). The build log lists what was applied and reminds that the excluded props were intentionally left out.
 

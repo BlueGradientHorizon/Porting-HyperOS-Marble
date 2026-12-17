@@ -95,8 +95,8 @@ jobs:
         # Issues #3/#4: an A17 framework waits for AIDL IR/vibrator instances the
         # base vendor only provides as HIDL / with a Xiaomi instance name.
         run: bash tests/test_vendor_hal_note.sh
-      - name: CraftyOS prop tweaks regression test
-        run: bash tests/test_crafty_props.sh
+      - name: Extra props (borrowed from CraftyOS) regression test
+        run: bash tests/test_extra_props.sh
 
       - name: Stock Gboard / camera defaults regression test
         # Default-installed stock Gboard and camera replacement with no workflow input/toggle.

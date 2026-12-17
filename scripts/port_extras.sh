@@ -11,7 +11,7 @@
 #    millet_fix                 set ro.millet.netlink to the marble value
 #    unlock_device_features     enable extra features in product/etc/device_features/*.xml
 #    material_props             HyperOS 4 material props (Advanced textures / Visual style), issue #5
-#    crafty_props               optional CraftyOS RC1.0 reference props, issue #9 (CRAFTY_PROPS=off default)
+#    extra_props                extra props borrowed from CraftyOS RC1.0, issue #9 (EXTRA_PROPS=true default)
 #    hide_ai_key                hide the donor "AI button" Settings entry, issue #6
 #    drop_rear_screen           drop the donor rear-screen payload, issue #7
 #    cellbroadcast_from_base    donor without the cell broadcast receiver -> take the base one, issue #8
@@ -181,7 +181,7 @@ unlock_device_features() {
 MATERIAL_PROPS=${MATERIAL_PROPS:-auto}     # auto = Android 16+ donor with a blur-capable base | true | false
 AI_KEY_FIX=${AI_KEY_FIX:-auto}             # auto = marble only: hide the donor "AI button" Settings entry
 CELLBROADCAST_FROM_BASE=${CELLBROADCAST_FROM_BASE:-auto}  # auto = donor without the cell broadcast receiver -> take the base one
-CRAFTY_PROPS=${CRAFTY_PROPS:-off}          # off (default) | true: append the optional CraftyOS RC1.0 props (issue #9)
+EXTRA_PROPS=${EXTRA_PROPS:-true}         # true (default) | off: append extra props borrowed from CraftyOS RC1.0 (issue #9)
 
 # set_port_prop KEY VALUE [TARGET]: write KEY=VALUE into TARGET (default
 # product/etc/build.prop) and keep every other build.prop that already carries KEY in
@@ -246,11 +246,11 @@ material_props() {
     ok "material props: Advanced textures + Visual style enabled (donor API ${sdk:-unknown}, base blur=${blur:-unset})"
 }
 
-# ------------------------------------------------------------------ CraftyOS reference props (issue #9)
-# A conservative subset of the optional CraftyOS RC1.0 build.prop tweaks:
+# ------------------------------------------------------------------ Extra props borrowed from CraftyOS RC1.0 (issue #9)
+# A conservative subset of extra props borrowed from the CraftyOS RC1.0 reference build:
 # scheduler/affinity/minfree, perf HAL / input boost, audio HIFI/offload, and the
-# haptics flags. Off by default; CRAFTY_PROPS=true (or the workflow input
-# crafty_props) applies the whole subset.
+# haptics flags. On by default; EXTRA_PROPS=off (or the workflow input
+# extra_props=off) disables the whole subset.
 # Deliberately NOT included, because they are flagged "not recommended" in issue
 # #9 or change a system limit/security/display behaviour:
 #   ro.control_privapp_permissions=log, debug.sf.hw, debug.egl.hw,
@@ -260,18 +260,18 @@ material_props() {
 #   ro.vendor.display.cwb.supported, ro.vendor.display.svi,
 #   vendor.display.enable_default_color_mode, video.disable.ubwc,
 #   audio.safemedia.bypass, the ro.surface_flinger.set_*_timer_ms overrides,
-#   and the CraftyOS identity/branding props.
-crafty_props() {
-    local mode=${CRAFTY_PROPS,,} pp="$P_FS/product/etc/build.prop"
+#   and the identity/branding props of the CraftyOS reference build.
+extra_props() {
+    local mode=${EXTRA_PROPS,,} pp="$P_FS/product/etc/build.prop"
     local vb="$B_FS/vendor/build.prop" ob="" vendor_ok=1
     local kv k v target n=0
     case $mode in
-        ""|off|false|0|no) log "crafty props: disabled (CRAFTY_PROPS=${CRAFTY_PROPS:-off})"; return 0 ;;
+        ""|off|false|0|no) log "extra props: disabled (EXTRA_PROPS=${EXTRA_PROPS:-true})"; return 0 ;;
         true|on|1|yes) ;;
-        *) warn "crafty props: CRAFTY_PROPS '$CRAFTY_PROPS' unknown (off|true), keeping off"; return 0 ;;
+        *) warn "extra props: EXTRA_PROPS '$EXTRA_PROPS' unknown (off|true), keeping off"; return 0 ;;
     esac
-    if [[ ! -f $pp ]]; then warn "crafty props: $pp does not exist, skipped"; return 0; fi
-    if [[ ! -f $vb ]]; then warn "crafty props: $vb does not exist, vendor props will be skipped"; vendor_ok=0; fi
+    if [[ ! -f $pp ]]; then warn "extra props: $pp does not exist, skipped"; return 0; fi
+    if [[ ! -f $vb ]]; then warn "extra props: $vb does not exist, vendor props will be skipped"; vendor_ok=0; fi
     ob=$(find "$B_FS/odm" -maxdepth 2 -type f -name '*build.prop' 2>/dev/null | head -n1 || true)
     local props=(
         # performance / scheduler / memory -> product
@@ -329,14 +329,14 @@ crafty_props() {
             *) target=$pp ;;
         esac
         if [[ $vendor_ok -eq 0 && $target != "$pp" ]]; then
-            warn "crafty props: skipped $k (the base has no $vb)"
+            warn "extra props: skipped $k (the base has no $vb)"
             continue
         fi
         set_port_prop "$k" "$v" "$target"
         n=$((n + 1))
     done
-    ok "crafty props: $n CraftyOS RC1.0 props applied (CRAFTY_PROPS=$CRAFTY_PROPS)"
-    log "crafty props: not included (not recommended or risky in issue #9): privapp=log, debug.*, thermal limit, density 440, hibernate/fast poweron, dpps, display cwb/svi/color mode, ubwc, safemedia bypass, surface_flinger timers, branding"
+    ok "extra props: $n extra props borrowed from CraftyOS RC1.0 applied (EXTRA_PROPS=$EXTRA_PROPS)"
+    log "extra props: not included (not recommended or risky in issue #9): privapp=log, debug.*, thermal limit, density 440, hibernate/fast poweron, dpps, display cwb/svi/color mode, ubwc, safemedia bypass, surface_flinger timers, branding"
 }
 
 # ------------------------------------------------------------------ AI key entry (issue #6)
