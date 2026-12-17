@@ -1055,8 +1055,9 @@ vendor_hal_note() {
     elif grep -qxF 'android.hardware.vibrator.IVibrator/vibratorfeature' <<< "$hal_out"; then
         warn "HAL: the vendor only declares android.hardware.vibrator.IVibrator/vibratorfeature, the Android $sdk framework waits for IVibrator/default -> vibration stays dead (issue #2). Needs a vendor AIDL bridge or a framework patch"
     fi
-    if grep -qxF 'android.hardware.ir@1.0::IConsumerIr/default' <<< "$hal_out" &&
-       ! grep -qxF 'android.hardware.ir.IConsumerIr/default' <<< "$hal_out"; then
+    if grep -qxF 'android.hardware.ir.IConsumerIr/default' <<< "$hal_out"; then
+        log "HAL: the vendor declares IConsumerIr/default"
+    elif grep -qxF 'android.hardware.ir@1.0::IConsumerIr/default' <<< "$hal_out"; then
         warn "HAL: the base vendor only provides the HIDL android.hardware.ir@1.0 HAL, the Android $sdk framework waits for the AIDL android.hardware.ir.IConsumerIr/default -> ConsumerIrManager.hasIrEmitter() stays false (issue #1)"
     fi
 }
@@ -1672,6 +1673,21 @@ vibrator_bridge_fix() {
     fi
     while IFS= read -r line; do log "$line"; done < "$logf"
     ok "vibrator-bridge: vendor AIDL bridge included (IVibrator/default -> vibratorfeature)"
+}
+
+# Label the marble IR AIDL bridge (devices/marble/vendor): the stock vendor
+# policy already allows hal_ir_default to register hal_ir_service and use
+# /dev/ir_spi, so only the vendor fs_config/file_contexts entries are needed;
+# see scripts/ir_bridge_fix.py (issue #1).
+ir_bridge_fix() {
+    local bridge="$DEVICE_FILES_DIR/vendor/bin/hw/ir-bridge" logf="$WORK/ir_bridge.log" line
+    [[ -f $bridge ]] || return 0
+    if ! python3 "$SCRIPT_DIR/ir_bridge_fix.py" "$B_FS" > "$logf" 2>&1; then
+        cat "$logf" >&2
+        die "ir-bridge: cannot label the vendor tree (do not flash this build)"
+    fi
+    while IFS= read -r line; do log "$line"; done < "$logf"
+    ok "ir-bridge: vendor AIDL IConsumerIr/default service included"
 }
 
 # ------------------------------------------------------------------ patch: vendor
@@ -2333,8 +2349,9 @@ main() {
     gms_from_base   # donor without GMS/Play Store -> copy from the base product (GMS_FROM_BASE=auto|true|false)
     patch_port_resources
     apply_device_files
-    vibrator_bridge_fix  # label devices/marble/vendor vibrator bridge + add its vendor CIL rule (issue #2)
-    vendor_hal_note  # A17 donor + base vendor HIDL: IR/vibrator AIDL instances are missing (after devices/)
+    vibrator_bridge_fix  # label devices/marble/vendor vibrator bridge + add its vendor CIL rule
+    ir_bridge_fix  # label devices/marble/vendor IR AIDL service (issue #1)
+    vendor_hal_note  # A17 donor + base vendor HIDL: missing AIDL instances are reported (after devices/)
     apps_from_url      # Camera from URL (APPS_FROM_URL), overrides debloat, devices/ and the base
     browser_fallback   # after debloat: ROM without a browser -> install Chrome (BROWSER_FALLBACK=auto|true|false)
     drop_broken_google_overlays   # GMS static overlays whose package the donor does not ship (issue yudharn/Porting-HyperOS-Marble#2)

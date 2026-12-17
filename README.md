@@ -239,25 +239,29 @@ The Android 16/17 framework asks `ServiceManager` for AIDL HAL instances, while 
 
 | Feature | Base vendor provides | Framework waits for | Result |
 |---|---|---|---|
-| IR blaster | HIDL `android.hardware.ir@1.0::IConsumerIr/default` | AIDL `android.hardware.ir.IConsumerIr/default` | `ConsumerIrManager.hasIrEmitter()` is `false`, `UnsupportedOperationException: IR emitter not available` |
+| IR blaster | HIDL `android.hardware.ir@1.0::IConsumerIr/default` | AIDL `android.hardware.ir.IConsumerIr/default` | fixed by the included `ir-bridge` |
 | Vibration | AIDL `android.hardware.vibrator.IVibrator/vibratorfeature` | AIDL `android.hardware.vibrator.IVibrator/default` | fixed by the included `vibrator-bridge` |
 
-Vibration no longer needs a framework patch or an opaque binary. The build ships its own vendor AIDL bridge in `devices/marble/vendor/`:
+Both features no longer need a framework patch or an opaque binary. The build ships its own vendor AIDL services in `devices/marble/vendor/`:
 
 - `vendor/bin/hw/vibrator-bridge` (source in `scripts/vibrator_bridge.cpp`, rebuilt with `scripts/build_vibrator_bridge.sh` using the Android NDK) registers `android.hardware.vibrator.IVibrator/default` and transparently forwards every Binder transaction, including callbacks and the AIDL version/hash queries, to the stock `android.hardware.vibrator.IVibrator/vibratorfeature` instance;
 - `vendor/etc/init/vibrator-bridge.rc` starts it in the existing `hal_vibrator_default` domain;
 - `vendor/etc/vintf/manifest/vibrator-bridge.xml` declares `IVibrator/default` alongside the stock `vibratorfeature` manifest;
 - `scripts/vibrator_bridge_fix.py` (run by `port.sh` as `vibrator_bridge_fix`) gives the new vendor files the same `fs_config`/`file_contexts` entries as the stock vibrator HAL (`hal_vibrator_default_exec` for the binary, `vendor_configs_file` for the rc and XML), appends the minimal `hal_vibrator_default` -> `hal_vibrator_default` Binder call/fd rule to `vendor_sepolicy.cil` (the stock domain is server-only, so it may not call the vibratorfeature instance) and drops the stale precompiled policy so init compiles the updated CIL. Only that narrow rule is added; the policy is not made permissive.
+- `vendor/bin/hw/ir-bridge` (source in `scripts/ir_bridge.cpp`, rebuilt with `scripts/build_ir_bridge.sh` using the Android NDK) registers `android.hardware.ir.IConsumerIr/default` and implements `transmit` / `getCarrierFreqs` by loading the stock legacy `consumerir.qcom.so` module (`open("transmitter")`, same module the stock HIDL IR service uses) and calling its `transmit` / `get_num_carrier_freqs` / `get_carrier_freqs` over `/dev/ir_spi`;
+- `vendor/etc/init/ir-bridge.rc` starts it in the existing `hal_ir_default` domain (the same domain as the stock HIDL IR service);
+- `vendor/etc/vintf/manifest/ir-bridge.xml` declares AIDL `android.hardware.ir` version 1 instance `IConsumerIr/default` alongside the stock HIDL IR entry;
+- `scripts/ir_bridge_fix.py` (run by `port.sh` as `ir_bridge_fix`) gives the new vendor files the same `fs_config`/`file_contexts` entries as the stock IR HAL (`hal_ir_default_exec` for the binary, `vendor_configs_file` for the rc and XML) and adds them to the runtime `vendor_file_contexts`. No vendor CIL changes are needed: the stock `hal_ir_default` domain already has the init transition, `hal_ir_service` service-manager declarations, binder access to `hal_ir_client` (`system_server`) and `/dev/ir_spi` access.
 
-The IR blaster remains a gap: it needs a separate HIDL -> AIDL bridge, which this build does not ship. `vendor_hal_note` reads the vendor/odm VINTF manifests (`scripts/vintf_hal_probe.py`) after `devices/` has been applied and for Android 16+ donors prints only what is still missing:
+`vendor_hal_note` reads the vendor/odm VINTF manifests (`scripts/vintf_hal_probe.py`) after `devices/` has been applied and for Android 16+ donors prints only what is still missing:
 
 ```
-[warn] HAL: the vendor only provides the HIDL android.hardware.ir@1.0 HAL, ... -> ConsumerIrManager.hasIrEmitter() stays false (issue #1)
+[warn] HAL: the base vendor only provides the HIDL android.hardware.ir@1.0 HAL, ... -> ConsumerIrManager.hasIrEmitter() stays false (issue #1)
 ```
 
 If you supply your own bridge, drop it into `devices/marble/vendor/` (binary, rc and VINTF fragment); `apply_device_files` copies that tree over the vendor partition. The SELinux labels come from the vendor `file_contexts`, so a binary with a new name needs its own entry there (e.g. `vendor/bin/hw/vibrator-bridge u:object_r:hal_vibrator_default_exec:s0`) — otherwise the repack gives it `vendor_file` and `init` cannot start it. Reusing an existing path, such as `vendor/bin/hw/android.hardware.ir@1.0-service`, picks up the stock `hal_ir_default_exec` label automatically.
 
-The checks to run on the phone after flashing: `service call consumer_ir 1` must return `true` for IR and `cmd vibrator_manager synced -f oneshot 600 255` must finish (about 0.6 s) with `dumpsys vibrator_manager` showing `vibratorIds = [0]`. For vibration only the second check applies.
+The checks to run on the phone after flashing: `service call consumer_ir 1` must return `true` for IR, `service call consumer_ir 3` must return the supported frequency ranges, and `cmd vibrator_manager synced -f oneshot 600 255` must finish (about 0.6 s) with `dumpsys vibrator_manager` showing `vibratorIds = [0]`. For vibration only the last check applies.
 
 ### Other logcat findings intentionally left alone (issue #3)
 
@@ -410,6 +414,9 @@ devices/marble/product/overlay/               DevicesOverlay.apk, DevicesAndroid
 devices/marble/vendor/bin/hw/vibrator-bridge  AIDL IVibrator/default bridge (source: scripts/vibrator_bridge.cpp)
 devices/marble/vendor/etc/init/vibrator-bridge.rc
 devices/marble/vendor/etc/vintf/manifest/vibrator-bridge.xml
+devices/marble/vendor/bin/hw/ir-bridge        AIDL IConsumerIr/default service over consumerir.qcom.so (source: scripts/ir_bridge.cpp)
+devices/marble/vendor/etc/init/ir-bridge.rc
+devices/marble/vendor/etc/vintf/manifest/ir-bridge.xml
 ```
 
 These are copied after the files taken straight from the base ROM, so when the same file exists in both places, the one in this folder wins. If there's anything else you want forced to the marble version, just drop it in here using the same folder structure as in the ROM.
@@ -462,6 +469,9 @@ scripts/vintf_hal_probe.py           lists the HAL instances a vendor VINTF mani
 scripts/vibrator_bridge.cpp          own vendor AIDL bridge for IVibrator/default -> IVibrator/vibratorfeature
 scripts/build_vibrator_bridge.sh     builds devices/marble/vendor/bin/hw/vibrator-bridge with the Android NDK
 scripts/vibrator_bridge_fix.py       labels the bridge files and adds the minimal vendor CIL rule (issue #2)
+scripts/ir_bridge.cpp                own vendor AIDL IConsumerIr/default service over the stock consumerir.qcom.so module
+scripts/build_ir_bridge.sh           builds devices/marble/vendor/bin/hw/ir-bridge with the Android NDK
+scripts/ir_bridge_fix.py             labels the IR bridge files and updates runtime vendor_file_contexts (issue #1)
 tests/test_arch64_sync.sh            regression test for the arch64 base/port config path matching
 tests/test_arch64_runtime.sh         regression test for the 32-bit runtime overlay (linker + libs as real files)
 tests/test_arch64_autodetect.sh      regression test for the 64-bit-only donor detection and ARCH64_RUNTIME=auto decision
@@ -476,6 +486,7 @@ tests/test_rear_screen.sh             regression test for dropping the donor rea
 tests/test_cellbroadcast.sh           regression test for copying the cell broadcast receiver from the base
 tests/test_vendor_hal_note.sh         regression test for the AIDL-vs-HIDL warnings (IR, vibrator)
 tests/test_vibrator_bridge.sh         regression test for the vibrator bridge files, labels, CIL rule and stale policy removal
+tests/test_ir_bridge.sh               regression test for the IR bridge files, labels and runtime file_contexts (issue #1)
 tests/test_default_apps.sh            regression test for stock Gboard / camera defaults and removal of bundled modified apps
 scripts/vintf_check.py               checks VINTF, vendor vs framework
 scripts/linker_check.py              checks the libraries vendor needs
