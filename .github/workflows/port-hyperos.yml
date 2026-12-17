@@ -121,7 +121,7 @@ on:
         default: true
         type: boolean
       debug_adb:
-        description: "ADB enabled from boot (for logcat during a bootloop)"
+        description: "ADB + USB debugging (Security settings) enabled from boot (for logcat during a bootloop)"
         required: false
         default: true
         type: boolean

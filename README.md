@@ -89,7 +89,7 @@ A few things are done this way on purpose:
 | `unlock_features` | extra `device_features` entries as `name:type:value`, space separated. Empty = script defaults, `none` = turn off |
 | `disable_encryption` | leave it `true` |
 | `rw_mount` | leave it `true` |
-| `debug_adb` | `true` by default. adb is on from boot (`ro.adb.secure=0`, debuggable), handy for logcat. This is a debug build, so turn it off once things are stable and before sharing the zip |
+| `debug_adb` | `true` by default. ADB is on from boot (`persist.sys.usb.config=mtp,adb` in the base vendor/odm props, `ro.adb.secure=0`) and USB debugging (Security settings) is enabled (`persist.security.adbinput=1`), handy for logcat. This is a debug build, so turn it off once things are stable and before sharing the zip |
 | `recovery_img_url` | leave it empty |
 | `release_repo` | empty = output goes to Artifacts. Set it to `owner/repo` to upload to a Release instead (needs the `RELEASE_TOKEN` secret) |
 

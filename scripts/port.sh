@@ -1158,11 +1158,16 @@ patch_props() {
 
     if is_true "$DEBUG_ADB"; then
         local sp="$P_FS/system/system/build.prop"
-        log "debug: adb enabled from boot (remove DEBUG_ADB for a release build)"
+        log "debug: adb + USB debugging (Security settings) enabled from boot (remove DEBUG_ADB for a release build)"
         set_prop "$sp" ro.adb.secure 0
-        set_prop "$sp" persist.sys.usb.config mtp,adb
-        set_prop "$sp" persist.service.adb.enable 1
-        set_prop "$sp" persist.service.debuggable 1
+        set_prop "$sp" persist.security.adbinput 1
+        # init loads system -> system_ext -> vendor -> odm -> product -> mi_ext: the later file
+        # wins. The base vendor/odm build.prop set persist.sys.usb.config=none, which overrides
+        # the system value, so write it into the base vendor/odm props (repacked into the port).
+        # AdbService.systemReady() turns it into Settings.Global.ADB_ENABLED=1 on boot.
+        for f in "$B_FS/vendor/build.prop" "$B_FS/odm/etc/build.prop"; do
+            [[ -f $f ]] && set_prop "$f" persist.sys.usb.config mtp,adb
+        done
     fi
 }
 
