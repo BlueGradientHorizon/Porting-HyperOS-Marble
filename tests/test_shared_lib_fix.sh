@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regression test for the Android 17 multiArch shared-library fallback (issue #2).
+# Regression test for the Android 17 multiArch shared-library fallback (issue yudharn/Porting-HyperOS-Marble#2).
 #
 # A donor APK can declare multiArch=true and a <library> but ship only 64-bit
 # libs. On the 64-32 marble target Android 17 rejects the scan, so packages that

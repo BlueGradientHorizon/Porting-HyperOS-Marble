@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression test for vendor_hal_note (port.sh).
 #
-# Issues #3/#4: an Android 16/17 donor framework waits for AIDL
+# Issues #1/#2: an Android 16/17 donor framework waits for AIDL
 # android.hardware.ir.IConsumerIr/default and android.hardware.vibrator.IVibrator/default,
 # while the marble base vendor exposes HIDL ir@1.0 and IVibrator/vibratorfeature. The
 # port cannot add an AIDL instance, so the build must say the feature will not work
@@ -49,9 +49,9 @@ cat > "$work/a/b/vendor/etc/vintf/manifest/vendor.xiaomi.hardware.vibratorfeatur
 EOF
 P_FS="$work/a/p" B_FS="$work/a/b" vendor_hal_note >"$work/a.out" 2>&1
 check "vibratorfeature-only warns about vibration" grep -q 'IVibrator/vibratorfeature' "$work/a.out"
-check "warning mentions issue #4" grep -q 'issue #4' "$work/a.out"
+check "warning mentions issue #2" grep -q 'issue #2' "$work/a.out"
 check "HIDL-only IR warns" grep -q 'hasIrEmitter' "$work/a.out"
-check "IR warning mentions issue #3" grep -q 'issue #3' "$work/a.out"
+check "IR warning mentions issue #1" grep -q 'issue #1' "$work/a.out"
 
 # B: vendor declares IVibrator/default -> no vibration warning
 make_tree "$work/b" 37

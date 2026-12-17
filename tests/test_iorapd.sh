@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression test for iorapd_fix (port.sh).
 #
-# Issue #2 (A17 donor): product/etc/build.prop defaults to
+# Issue yudharn/Porting-HyperOS-Marble#2 (A17 donor): product/etc/build.prop defaults to
 # persist.sys.stability.PrereadEnable=true. iorapd then needs /dev/iorap_dev,
 # which the marble 5.10 kernel does not provide, so init restarts it every few
 # seconds. IORAPD=auto must force false for A17 donors, keep older donors

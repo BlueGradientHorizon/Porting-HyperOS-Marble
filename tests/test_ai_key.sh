@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression test for hide_ai_key (port_extras.sh).
 #
-# Issue #6: Settings lists an "AI button" row that is only removed when
+# Issue yudharn/Porting-HyperOS-Marble#6: Settings lists an "AI button" row that is only removed when
 # SettingsFeatures.SUPPORT_AI_KEY_FUNCTION is false. The flag comes from the donor
 # mi_ext cust feature input_shortcut_support_ai_key (true there). marble (POCO F5) has
 # no AI key. AI_KEY_FIX=auto must set it to false for marble only, keep the sibling

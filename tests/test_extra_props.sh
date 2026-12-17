@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression test for extra_props (port_extras.sh).
 #
-# Issue #9: extra props borrowed from the CraftyOS RC1.0 reference build. EXTRA_PROPS defaults to
+# Issue yudharn/Porting-HyperOS-Marble#9: extra props borrowed from the CraftyOS RC1.0 reference build. EXTRA_PROPS defaults to
 # true, true applies the safe subset (performance, perf HAL, audio, haptics) and
 # never the "not recommended"/risky props (privapp=log, debug.*, thermal limit,
 # density 440, hibernate/fast poweron, dpps, display cwb/svi/color mode, ubwc,

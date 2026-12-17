@@ -88,7 +88,7 @@ on:
           - "true"
           - "false"
       extra_props:
-        description: "Append a set of extra props borrowed from the CraftyOS RC1.0 reference build (issue #9; safe subset only: scheduler/minfree, perf HAL/input boost, audio HIFI/offload, haptics; the not-recommended/risky props are never added): true = default | off = skip"
+        description: "Append a set of extra props borrowed from the CraftyOS RC1.0 reference build (issue yudharn/Porting-HyperOS-Marble#9; safe subset only: scheduler/minfree, perf HAL/input boost, audio HIFI/offload, haptics; the not-recommended/risky props are never added): true = default | off = skip"
         required: false
         default: "true"
         type: choice

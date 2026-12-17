@@ -381,7 +381,7 @@ verify_extract() { # root name -> 0 if complete
 # look them up with it ("system/bin/init"). If that mismatch is not repaired,
 # every lookup misses and both repackers fall back to uid/gid 0:0 and
 # u:object_r:system_file for every file: the image repacks fine and cannot boot
-# (issue #2). configfix.py rewrites the keys and refuses a config that does not
+# (issue yudharn/Porting-HyperOS-Marble#2). configfix.py rewrites the keys and refuses a config that does not
 # match the extracted tree. Ext4 (imgextractor) keys are already correct.
 config_rewrite() { # root name
     local root=$1 name=$2 logf line tag
@@ -440,7 +440,7 @@ prep_config() { # root name
     # The repackers take uid/gid/mode from fs_config and the SELinux label from
     # file_contexts; with an empty file both silently fall back to root:root and
     # u:object_r:system_file. That produces a flashable image that cannot boot,
-    # so an empty config aborts the build instead (issue #2).
+    # so an empty config aborts the build instead (issue yudharn/Porting-HyperOS-Marble#2).
     [[ -s $fsc ]] || die "$name: fs_config is empty/missing -> repack would lose every owner/mode (do not flash this build)"
     [[ -s $fcc ]] || die "$name: file_contexts is empty/missing -> repack would label every file system_file (do not flash this build)"
     mkdir -p "$root/$name/lost+found"
@@ -472,7 +472,7 @@ repack_erofs() { # root name out_img
         die "mkfs.erofs $name failed (the image would be incomplete -> bootloop). Log: $lg"
     fi
     # mkfs.erofs only warns (and uses the built-in defaults) when a path is not
-    # in fs_config: that is exactly how every file ended up root:root in issue #2.
+    # in fs_config: that is exactly how every file ended up root:root in issue yudharn/Porting-HyperOS-Marble#2.
     if grep -qE 'failed to (find|lookup)' "$lg"; then
         grep -E 'failed to (find|lookup)' "$lg" | head -n 5 >&2
         die "mkfs.erofs $name: fs_config lookup failed -> files would be packed with default owner/mode (do not flash this build). Log: $lg"
@@ -755,7 +755,7 @@ fix_overlays() { # donor base
 # the overlay in place and the package missing, system_server dies before
 # zygote ("Required services extension package is missing" in
 # startBootstrapServices, or "getInstalledModules before metadata loaded" in
-# systemReady) -> bootloop to recovery (issue #2). Drop the overlay instead of
+# systemReady) -> bootloop to recovery (issue yudharn/Porting-HyperOS-Marble#2). Drop the overlay instead of
 # leaving a config that references a package that is not in the ROM. When the
 # Google package is present (GMS donor / gms_from_base), the overlay is kept.
 drop_broken_google_overlays() {
@@ -858,7 +858,7 @@ iorapd_fix() {
 # Android 17's strict multiArch ABI check rejects a donor shared-library APK that
 # declares multiArch=true but only ships 64-bit native libs on the 64-32 marble
 # target. The APK is not scanned, so every package that requires its <library>
-# loses all shared libraries (issue #2: com.android.phone requires
+# loses all shared libraries (issue yudharn/Porting-HyperOS-Marble#2: com.android.phone requires
 # continuity_sdk_app and then cannot load ExtTelephonyManager). Register the
 # library directly in system_ext/etc/permissions, which SystemConfig accepts even
 # when the providing package itself was not scanned.
@@ -949,7 +949,7 @@ shared_lib_fix() {
 # com.mi.android.globallauncher, while the assembled image only ships the donor
 # launcher (com.miui.home). SystemUI/WMShell then treat home as a third-party
 # launcher ("switch task by recents on 3p home", LauncherProxyService proxy=null)
-# and Recents/overview does not open (issue #2). "on init" runs after the build.prop
+# and Recents/overview does not open (issue yudharn/Porting-HyperOS-Marble#2). "on init" runs after the build.prop
 # files, and ro.* props are write-once, so the value an early build.prop already set
 # wins (the rc setprop then fails with "Failed to set property"). Write the value
 # into product/etc/build.prop like the reference port does, keep every other
@@ -1039,7 +1039,7 @@ kernel_note() {
 # (A15) still exposes some of them as HIDL or under a Xiaomi instance name. The
 # vibrator bridge in devices/marble/vendor now provides IVibrator/default; whatever
 # is still missing (the HIDL IR HAL) is reported instead of pretending it works
-# (issues #3 and #4). Called after apply_device_files so the bridge manifest counts.
+# (issues #1 and #2). Called after apply_device_files so the bridge manifest counts.
 vendor_hal_note() {
     local sdk hal_out
     sdk=$(get_prop "$P_FS/system/system/build.prop" ro.build.version.sdk)
@@ -1053,16 +1053,16 @@ vendor_hal_note() {
     if grep -qxF 'android.hardware.vibrator.IVibrator/default' <<< "$hal_out"; then
         log "HAL: the vendor declares IVibrator/default"
     elif grep -qxF 'android.hardware.vibrator.IVibrator/vibratorfeature' <<< "$hal_out"; then
-        warn "HAL: the vendor only declares android.hardware.vibrator.IVibrator/vibratorfeature, the Android $sdk framework waits for IVibrator/default -> vibration stays dead (issue #4). Needs a vendor AIDL bridge or a framework patch"
+        warn "HAL: the vendor only declares android.hardware.vibrator.IVibrator/vibratorfeature, the Android $sdk framework waits for IVibrator/default -> vibration stays dead (issue #2). Needs a vendor AIDL bridge or a framework patch"
     fi
     if grep -qxF 'android.hardware.ir@1.0::IConsumerIr/default' <<< "$hal_out" &&
        ! grep -qxF 'android.hardware.ir.IConsumerIr/default' <<< "$hal_out"; then
-        warn "HAL: the base vendor only provides the HIDL android.hardware.ir@1.0 HAL, the Android $sdk framework waits for the AIDL android.hardware.ir.IConsumerIr/default -> ConsumerIrManager.hasIrEmitter() stays false (issue #3)"
+        warn "HAL: the base vendor only provides the HIDL android.hardware.ir@1.0 HAL, the Android $sdk framework waits for the AIDL android.hardware.ir.IConsumerIr/default -> ConsumerIrManager.hasIrEmitter() stays false (issue #1)"
     fi
 }
 
 # A 0-byte APK is an intentional placeholder in some ROMs (xiaomi.eu stubs), but
-# PackageManager logs "Failed to parse" for it on every boot (issue #8).
+# PackageManager logs "Failed to parse" for it on every boot (issue #3).
 apk_stub_note() {
     local f rel n=0 shown=0
     while IFS= read -r -d '' f; do
@@ -1662,7 +1662,7 @@ apply_device_files() {
 
 # Label the marble vibrator bridge (devices/marble/vendor) and add the minimal
 # hal_vibrator_default self-call rule to the vendor CIL; see
-# scripts/vibrator_bridge_fix.py (issue #4).
+# scripts/vibrator_bridge_fix.py (issue #2).
 vibrator_bridge_fix() {
     local bridge="$DEVICE_FILES_DIR/vendor/bin/hw/vibrator-bridge" logf="$WORK/vibrator_bridge.log" line
     [[ -f $bridge ]] || return 0
@@ -2262,7 +2262,7 @@ main() {
     for p in $PORT_PARTITIONS; do
         if [[ ! -f $P_IMG/$p.img ]]; then
             if [[ $p == mi_ext ]]; then
-                warn "the donor has no mi_ext.img -> the base mi_ext is used as-is; if the base and the donor differ in Android version this shadows the ported product (see issue #2)"
+                warn "the donor has no mi_ext.img -> the base mi_ext is used as-is; if the base and the donor differ in Android version this shadows the ported product (see issue yudharn/Porting-HyperOS-Marble#2)"
             else
                 warn "port has no $p.img, using the base one"
             fi
@@ -2333,24 +2333,24 @@ main() {
     gms_from_base   # donor without GMS/Play Store -> copy from the base product (GMS_FROM_BASE=auto|true|false)
     patch_port_resources
     apply_device_files
-    vibrator_bridge_fix  # label devices/marble/vendor vibrator bridge + add its vendor CIL rule (issue #4)
+    vibrator_bridge_fix  # label devices/marble/vendor vibrator bridge + add its vendor CIL rule (issue #2)
     vendor_hal_note  # A17 donor + base vendor HIDL: IR/vibrator AIDL instances are missing (after devices/)
     apps_from_url      # Camera from URL (APPS_FROM_URL), overrides debloat, devices/ and the base
     browser_fallback   # after debloat: ROM without a browser -> install Chrome (BROWSER_FALLBACK=auto|true|false)
-    drop_broken_google_overlays   # GMS static overlays whose package the donor does not ship (issue #2)
-    shared_lib_fix # A17 strict multiArch check: workers lose their shared libraries (issue #2)
+    drop_broken_google_overlays   # GMS static overlays whose package the donor does not ship (issue yudharn/Porting-HyperOS-Marble#2)
+    shared_lib_fix # A17 strict multiArch check: workers lose their shared libraries (issue yudharn/Porting-HyperOS-Marble#2)
     fix_aod_overlay
     millet_fix
     unlock_device_features
-    material_props     # HyperOS 4 "Advanced textures" / "Visual style" (issue #5)
-    extra_props       # extra props borrowed from CraftyOS RC1.0 (issue #9, EXTRA_PROPS=off|true, default true)
-    hide_ai_key        # marble has no AI key: hide the donor Settings entry (issue #6)
-    drop_rear_screen   # marble has no second display: drop the donor rear-screen app (issue #7)
-    cellbroadcast_from_base  # donor without the cell broadcast receiver -> take the base one (issue #8)
+    material_props     # HyperOS 4 "Advanced textures" / "Visual style" (issue yudharn/Porting-HyperOS-Marble#5)
+    extra_props       # extra props borrowed from CraftyOS RC1.0 (issue yudharn/Porting-HyperOS-Marble#9, EXTRA_PROPS=off|true, default true)
+    hide_ai_key        # marble has no AI key: hide the donor Settings entry (issue yudharn/Porting-HyperOS-Marble#6)
+    drop_rear_screen   # marble has no second display: drop the donor rear-screen app (issue yudharn/Porting-HyperOS-Marble#7)
+    cellbroadcast_from_base  # donor without the cell broadcast receiver -> take the base one (issue #3)
     files_from_base
     remove_updater
     if donor_is_eu; then eu_fixes; fi
-    launcher_home_fix # base POCO brand vs donor launcher: Recents/overview (issue #2)
+    launcher_home_fix # base POCO brand vs donor launcher: Recents/overview (issue yudharn/Porting-HyperOS-Marble#2)
     rm -rf "${B_FS:?}/product" "$B_FS/config/product_"*
     rm -f "$B_IMG/product.img"
     # the vendor fstab is only patched in 5/7 after fit_super: EXT4_PARTITIONS may

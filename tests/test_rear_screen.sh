@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression test for drop_rear_screen (port_extras.sh).
 #
-# Issue #7: a donor with a rear display ships com.xiaomi.subscreencenter. marble has a
+# Issue yudharn/Porting-HyperOS-Marble#7: a donor with a rear display ships com.xiaomi.subscreencenter. marble has a
 # single display, so the app only keeps a notification listener, a daily telemetry
 # alarm and ~19 MB resident, and logs "skip bind: IS_INDEPENDENT_REAR_DEVICE=false".
 # The build drops the app folder and its pipeline cache, nothing else.

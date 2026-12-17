@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression test for scripts/configfix.py and the prep_config guard in port.sh.
 #
-# Issue #2: the latest extract.erofs writes fs_config/file_contexts keys with the
+# Issue yudharn/Porting-HyperOS-Marble#2: the latest extract.erofs writes fs_config/file_contexts keys with the
 # mount point stripped ("/bin/init"). fspatch/contextpatch, e2fsdroid and
 # mkfs.erofs look them up as "system/bin/init", missed every entry and fell back
 # to root:root + u:object_r:system_file for every file. The images packed fine
@@ -111,7 +111,7 @@ c="$work/c"; make_tree "$c"; : > "$c/config/system_fs_config"; : > "$c/config/sy
 ( python3 "$exe" normalize "$c" system ) >"$work/c.norm" 2>&1 && rc_c=0 || rc_c=$?
 ( python3 "$exe" verify "$c" system ) >"$work/c.ver" 2>&1 && rc_cv=0 || rc_cv=$?
 
-# --- case D: verify rejects the exact symptom from issue #2 (every file system_file)
+# --- case D: verify rejects the exact symptom from issue yudharn/Porting-HyperOS-Marble#2 (every file system_file)
 d="$work/d"; make_tree "$d"; write_fs_config "$d" 0; write_contexts "$d" 0 flat
 ( python3 "$exe" verify "$d" system ) >"$work/d.ver" 2>&1 && rc_d=0 || rc_d=$?
 

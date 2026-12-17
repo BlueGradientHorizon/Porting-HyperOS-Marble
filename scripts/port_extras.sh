@@ -10,11 +10,11 @@
 #    fix_aod_overlay            DevicesAndroidOverlay -> SystemUI DozeService (when the donor has no com.miui.aod)
 #    millet_fix                 set ro.millet.netlink to the marble value
 #    unlock_device_features     enable extra features in product/etc/device_features/*.xml
-#    material_props             HyperOS 4 material props (Advanced textures / Visual style), issue #5
-#    extra_props                extra props borrowed from CraftyOS RC1.0, issue #9 (EXTRA_PROPS=true default)
-#    hide_ai_key                hide the donor "AI button" Settings entry, issue #6
-#    drop_rear_screen           drop the donor rear-screen payload, issue #7
-#    cellbroadcast_from_base    donor without the cell broadcast receiver -> take the base one, issue #8
+#    material_props             HyperOS 4 material props (Advanced textures / Visual style), issue yudharn/Porting-HyperOS-Marble#5
+#    extra_props                extra props borrowed from CraftyOS RC1.0, issue yudharn/Porting-HyperOS-Marble#9 (EXTRA_PROPS=true default)
+#    hide_ai_key                hide the donor "AI button" Settings entry, issue yudharn/Porting-HyperOS-Marble#6
+#    drop_rear_screen           drop the donor rear-screen payload, issue yudharn/Porting-HyperOS-Marble#7
+#    cellbroadcast_from_base    donor without the cell broadcast receiver -> take the base one, issue #3
 #    files_from_base            bootanimation, VoiceTrigger (base A15), light props (HyperOS-Port-Python)
 # =============================================================================
 
@@ -170,7 +170,7 @@ unlock_device_features() {
     ok "device_features: unlock done (UNLOCK_FEATURES)"
 }
 
-# ------------------------------------------------------------------ material UI (issue #5)
+# ------------------------------------------------------------------ material UI (issue yudharn/Porting-HyperOS-Marble#5)
 # HyperOS 4 Settings only shows "Advanced textures" when
 # persist.sys.background_blur_supported=true, and "Visual style" when
 # persist.sys.bionic_material_supported=true; miuix HyperMaterialUtils also reads
@@ -181,7 +181,7 @@ unlock_device_features() {
 MATERIAL_PROPS=${MATERIAL_PROPS:-auto}     # auto = Android 16+ donor with a blur-capable base | true | false
 AI_KEY_FIX=${AI_KEY_FIX:-auto}             # auto = marble only: hide the donor "AI button" Settings entry
 CELLBROADCAST_FROM_BASE=${CELLBROADCAST_FROM_BASE:-auto}  # auto = donor without the cell broadcast receiver -> take the base one
-EXTRA_PROPS=${EXTRA_PROPS:-true}         # true (default) | off: append extra props borrowed from CraftyOS RC1.0 (issue #9)
+EXTRA_PROPS=${EXTRA_PROPS:-true}         # true (default) | off: append extra props borrowed from CraftyOS RC1.0 (issue yudharn/Porting-HyperOS-Marble#9)
 
 # set_port_prop KEY VALUE [TARGET]: write KEY=VALUE into TARGET (default
 # product/etc/build.prop) and keep every other build.prop that already carries KEY in
@@ -246,13 +246,13 @@ material_props() {
     ok "material props: Advanced textures + Visual style enabled (donor API ${sdk:-unknown}, base blur=${blur:-unset})"
 }
 
-# ------------------------------------------------------------------ Extra props borrowed from CraftyOS RC1.0 (issue #9)
+# ------------------------------------------------------------------ Extra props borrowed from CraftyOS RC1.0 (issue yudharn/Porting-HyperOS-Marble#9)
 # A conservative subset of extra props borrowed from the CraftyOS RC1.0 reference build:
 # scheduler/affinity/minfree, perf HAL / input boost, audio HIFI/offload, and the
 # haptics flags. On by default; EXTRA_PROPS=off (or the workflow input
 # extra_props=off) disables the whole subset.
 # Deliberately NOT included, because they are flagged "not recommended" in issue
-# #9 or change a system limit/security/display behaviour:
+# yudharn/Porting-HyperOS-Marble#9 or change a system limit/security/display behaviour:
 #   ro.control_privapp_permissions=log, debug.sf.hw, debug.egl.hw,
 #   debug.hwui.use_hint_manager, persist.sys.enable_templimit=false,
 #   persist.miui.density_v2=440, persist.sys.shutdown.mode=hibernate,
@@ -336,10 +336,10 @@ extra_props() {
         n=$((n + 1))
     done
     ok "extra props: $n extra props borrowed from CraftyOS RC1.0 applied (EXTRA_PROPS=$EXTRA_PROPS)"
-    log "extra props: not included (not recommended or risky in issue #9): privapp=log, debug.*, thermal limit, density 440, hibernate/fast poweron, dpps, display cwb/svi/color mode, ubwc, safemedia bypass, surface_flinger timers, branding"
+    log "extra props: not included (not recommended or risky in issue yudharn/Porting-HyperOS-Marble#9): privapp=log, debug.*, thermal limit, density 440, hibernate/fast poweron, dpps, display cwb/svi/color mode, ubwc, safemedia bypass, surface_flinger timers, branding"
 }
 
-# ------------------------------------------------------------------ AI key entry (issue #6)
+# ------------------------------------------------------------------ AI key entry (issue yudharn/Porting-HyperOS-Marble#6)
 # Settings' settings_headers.xml lists an "AI button" row that is removed only when
 # SettingsFeatures.SUPPORT_AI_KEY_FUNCTION is false. That flag comes from the donor
 # mi_ext cust feature input_shortcut_support_ai_key, which is true there. marble
@@ -374,7 +374,7 @@ hide_ai_key() {
     if [[ $found -eq 0 ]]; then log "ai key: the donor has no cust_features/device_features.xml, nothing to hide"; fi
 }
 
-# ------------------------------------------------------------------ rear screen (issue #7)
+# ------------------------------------------------------------------ rear screen (issue yudharn/Porting-HyperOS-Marble#7)
 # A donor with a second/rear display ships com.xiaomi.subscreencenter. marble has one
 # display only, so the app is dead weight (a bound notification listener, a daily
 # telemetry alarm, ~19 MB resident) and logs "skip bind: IS_INDEPENDENT_REAR_DEVICE=false".
@@ -396,7 +396,7 @@ drop_rear_screen() {
     [[ $n -gt 0 ]] || log "rear screen: the donor ships no subscreencenter payload"
 }
 
-# ------------------------------------------------------------------ cell broadcast (issue #8)
+# ------------------------------------------------------------------ cell broadcast (issue #3)
 # A donor that only ships com.android.cellbroadcastservice (no
 # com.android.cellbroadcastreceiver) makes MiuiPhoneUtils throw "Unknown component" and
 # emergency alerts cannot arrive. The receiver is a plain privileged app, so the base

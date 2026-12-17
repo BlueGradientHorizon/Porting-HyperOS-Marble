@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression test for drop_broken_google_overlays (port.sh).
 #
-# Issue #2 (A17 donor): product/overlay/GoogleExtServicesConfigOverlay.apk and
+# Issue yudharn/Porting-HyperOS-Marble#2 (A17 donor): product/overlay/GoogleExtServicesConfigOverlay.apk and
 # ModuleMetadataGoogleOverlay.apk are static overlays that point framework
 # config_* at com.google.android.ext.services / com.google.android.modulemetadata.
 # When the donor only ships the sminus variants, system_server dies before

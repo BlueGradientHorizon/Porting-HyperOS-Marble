@@ -81,7 +81,7 @@ A few things are done this way on purpose:
 | `shared_lib_fix` | Android 17's strict `multiArch` ABI check rejects a donor APK that declares `multiArch=true` but only ships 64-bit native libs on the 64-32 marble target. Such an APK (e.g. `com.xiaomi.continuity.sdkapp`) is not scanned, so packages that require its shared library lose all their libraries (`com.android.phone` then crashes on `ExtTelephonyManager`). `auto` (default) adds a legacy `<library>` mapping for API 37+ donors, `true` always, `false` off |
 | `iorapd` | `persist.sys.stability.PrereadEnable` in the donor product props. `auto` (default) forces it to `false` for Android 17 donors because `iorapd` needs `/dev/iorap_dev`, which the marble 5.10 kernel does not provide (otherwise it crash-loops every ~5 s). `keep` keeps the donor value, `off` forces `false` for any donor |
 | `material_props` | HyperOS 4 **Advanced textures** / **Visual style** props (`persist.sys.background_blur_*`, `bionic_material`). `auto` (default) sets them for Android 16+ donors when the base vendor supports background blur, `true` always, `false` off |
-| `extra_props` | a set of extra props borrowed from the CraftyOS RC1.0 reference build (issue #9): `true` (default) applies the safe subset (scheduler/minfree, perf HAL/input boost, audio HIFI/offload, haptics), `off` keeps them out. Props marked not recommended or risky are never added |
+| `extra_props` | a set of extra props borrowed from the CraftyOS RC1.0 reference build (issue yudharn/Porting-HyperOS-Marble#9): `true` (default) applies the safe subset (scheduler/minfree, perf HAL/input boost, audio HIFI/offload, haptics), `off` keeps them out. Props marked not recommended or risky are never added |
 | `boot_img_url` | custom `boot.img` (kernel). Empty (default) = stock marble kernel from the base ROM, the safest choice for a first flash. For the Melt-Rebase kernel, paste its URL: `https://github.com/Yudharmdn/boot-melt-rebase/releases/download/boot-melt-rebase/boot.img` |
 | `camera_apk_url` | `MiuiCamera` APK to install. The default replaces the donor camera with a working one. Empty = keep the camera from the base/donor |
 | `fit_fallback_erofs` | `true` (default) = rebuild the biggest EXT4 partitions as EROFS automatically when super does not fit. `false` = fail with a clear message |
@@ -129,7 +129,7 @@ These live in the `env:` block of `.github/workflows/port-hyperos.yml` (the defa
 | `SHARED_LIB_FIX` | `auto` | `auto` adds a legacy shared-library mapping in `system_ext/etc/permissions` for Android 17 donors when a `multiArch` APK has only 64-bit libs, `true` always, `false` off. The workflow input `shared_lib_fix` sets this |
 | `IORAPD` | `auto` | `persist.sys.stability.PrereadEnable`: `auto` sets it to `false` for Android 17 (API 37) donors so `iorapd` does not crash-loop, `off` sets `false` for every donor, `keep` leaves the donor value. The workflow input `iorapd` sets this |
 | `MATERIAL_PROPS` | `auto` | writes the HyperOS 4 material props (`persist.sys.background_blur_*`, `persist.sys.advanced_visual_release`, `persist.sys.bionic_material_supported`) into `product/etc/build.prop`: `auto` only for Android 16+ donors with a blur-capable base, `true` always, `false` off. The workflow input `material_props` sets this |
-| `EXTRA_PROPS` | `true` | a set of extra props borrowed from the CraftyOS RC1.0 reference build (issue #9): `true` applies only the safe subset (scheduler/affinity/minfree, perf HAL/input boost, audio HIFI/offload, haptics), `off` leaves the build unchanged, and the not-recommended/risky props are never added (privapp=log, debug.*, thermal limit, density 440, hibernate, display cwb/svi, safemedia bypass, SF timers, branding). The workflow input `extra_props` sets this |
+| `EXTRA_PROPS` | `true` | a set of extra props borrowed from the CraftyOS RC1.0 reference build (issue yudharn/Porting-HyperOS-Marble#9): `true` applies only the safe subset (scheduler/affinity/minfree, perf HAL/input boost, audio HIFI/offload, haptics), `off` leaves the build unchanged, and the not-recommended/risky props are never added (privapp=log, debug.*, thermal limit, density 440, hibernate, display cwb/svi, safemedia bypass, SF timers, branding). The workflow input `extra_props` sets this |
 | `AI_KEY_FIX` | `auto` | sets `input_shortcut_support_ai_key=false` in the donor `mi_ext` cust features so Settings hides the **AI button** row: `auto` for marble only, `true` always, `false` off. Environment only: GitHub caps the dispatch form at 25 inputs, so the form has no field for it |
 | `CELLBROADCAST_FROM_BASE` | `auto` | copies `com.android.cellbroadcastreceiver` (and its privapp allowlist) from the base when the donor only ships the cell broadcast service: `auto`, `true`, `false`. Environment only, same 25-input cap |
 
@@ -252,14 +252,14 @@ Vibration no longer needs a framework patch or an opaque binary. The build ships
 The IR blaster remains a gap: it needs a separate HIDL -> AIDL bridge, which this build does not ship. `vendor_hal_note` reads the vendor/odm VINTF manifests (`scripts/vintf_hal_probe.py`) after `devices/` has been applied and for Android 16+ donors prints only what is still missing:
 
 ```
-[warn] HAL: the vendor only provides the HIDL android.hardware.ir@1.0 HAL, ... -> ConsumerIrManager.hasIrEmitter() stays false (issue #3)
+[warn] HAL: the vendor only provides the HIDL android.hardware.ir@1.0 HAL, ... -> ConsumerIrManager.hasIrEmitter() stays false (issue #1)
 ```
 
 If you supply your own bridge, drop it into `devices/marble/vendor/` (binary, rc and VINTF fragment); `apply_device_files` copies that tree over the vendor partition. The SELinux labels come from the vendor `file_contexts`, so a binary with a new name needs its own entry there (e.g. `vendor/bin/hw/vibrator-bridge u:object_r:hal_vibrator_default_exec:s0`) — otherwise the repack gives it `vendor_file` and `init` cannot start it. Reusing an existing path, such as `vendor/bin/hw/android.hardware.ir@1.0-service`, picks up the stock `hal_ir_default_exec` label automatically.
 
 The checks to run on the phone after flashing: `service call consumer_ir 1` must return `true` for IR and `cmd vibrator_manager synced -f oneshot 600 255` must finish (about 0.6 s) with `dumpsys vibrator_manager` showing `vibratorIds = [0]`. For vibration only the second check applies.
 
-### Other logcat findings intentionally left alone (issue #8)
+### Other logcat findings intentionally left alone (issue #3)
 
 The same logcat review lists problems that a port-time script cannot fix safely. They are collected here so the next reader knows they are known, not new:
 
@@ -275,7 +275,7 @@ The same logcat review lists problems that a port-time script cannot fix safely.
 
 ### Optional extra props (borrowed from CraftyOS RC1.0)
 
-This build can apply a set of extra props borrowed from the CraftyOS RC1.0 reference port (issue #9). The reference port appends a long list of props to `product/etc/build.prop` and `vendor/build.prop`, including several marked "not recommended" or carrying real trade-offs. This build keeps a **safe subset** behind a switch, `EXTRA_PROPS` (workflow input `extra_props`), which defaults to `true` (set it to `off` to disable):
+This build can apply a set of extra props borrowed from the CraftyOS RC1.0 reference port (issue yudharn/Porting-HyperOS-Marble#9). The reference port appends a long list of props to `product/etc/build.prop` and `vendor/build.prop`, including several marked "not recommended" or carrying real trade-offs. This build keeps a **safe subset** behind a switch, `EXTRA_PROPS` (workflow input `extra_props`), which defaults to `true` (set it to `off` to disable):
 
 ```bash
 EXTRA_PROPS=off ./scripts/port.sh ...    # workflow: extra_props = off
@@ -288,7 +288,7 @@ EXTRA_PROPS=off ./scripts/port.sh ...    # workflow: extra_props = off
 - **audio HIFI / offload**: the `ro.vendor.audio.*` HIFI/surround/bass/virtualizer/scenario block, `ro.audio.hifi=true`, `persist.audio.hifi=true`, `persist.audio.hifi.volume=87`, the `audio.offload.*` block, `vendor.audio.offload.buffer.size.kb=64`, `aaudio.mmap_policy=2`;
 - **haptics flags**: `ro.odm.mm.vibrator.audio_haptic_support=true` and `sys.haptic.media/lowPowerMode/onetrack=true`.
 
-Deliberately **not** included, because they are "not recommended" in #9 or remove a limit / weaken security / change display or power behaviour:
+Deliberately **not** included, because they are "not recommended" in yudharn/Porting-HyperOS-Marble#9 or remove a limit / weaken security / change display or power behaviour:
 
 - `ro.control_privapp_permissions=log` (relaxes the privileged-permission allowlist, a security downgrade);
 - `persist.sys.enable_templimit=false` (removes the thermal limit);
@@ -332,7 +332,7 @@ The build can succeed (zip created, integrity OK) while these warnings remain; t
 
 ### SELinux labels and owners
 
-The repackers take uid/gid/mode from `fs_config` and the SELinux label from `file_contexts`. `extract.erofs` builds disagree on the key format: the toolkit's extractor writes `system/bin/init`, while the 2.0.0 build from erofs-utils 1.9.4 writes `/bin/init` (mount point stripped). With the second form every lookup in `fspatch.py`/`contextpatch.py` missed, so both `e2fsdroid` and `mkfs.erofs` fell back to `root:root` and `u:object_r:system_file` for **every** file. The images packed and flashed fine and could not boot with SELinux enforcing (issue #2).
+The repackers take uid/gid/mode from `fs_config` and the SELinux label from `file_contexts`. `extract.erofs` builds disagree on the key format: the toolkit's extractor writes `system/bin/init`, while the 2.0.0 build from erofs-utils 1.9.4 writes `/bin/init` (mount point stripped). With the second form every lookup in `fspatch.py`/`contextpatch.py` missed, so both `e2fsdroid` and `mkfs.erofs` fell back to `root:root` and `u:object_r:system_file` for **every** file. The images packed and flashed fine and could not boot with SELinux enforcing (issue yudharn/Porting-HyperOS-Marble#2).
 
 The build now normalizes the keys right after extraction, verifies `fs_config`/`file_contexts` against the extracted tree, and aborts before repacking if either one is empty or lost the labels. The log shows the result per partition:
 
@@ -461,7 +461,7 @@ scripts/device_features_unlock.py    turns on/sets features in device_features/*
 scripts/vintf_hal_probe.py           lists the HAL instances a vendor VINTF manifest declares (AIDL/HIDL)
 scripts/vibrator_bridge.cpp          own vendor AIDL bridge for IVibrator/default -> IVibrator/vibratorfeature
 scripts/build_vibrator_bridge.sh     builds devices/marble/vendor/bin/hw/vibrator-bridge with the Android NDK
-scripts/vibrator_bridge_fix.py       labels the bridge files and adds the minimal vendor CIL rule (issue #4)
+scripts/vibrator_bridge_fix.py       labels the bridge files and adds the minimal vendor CIL rule (issue #2)
 tests/test_arch64_sync.sh            regression test for the arch64 base/port config path matching
 tests/test_arch64_runtime.sh         regression test for the 32-bit runtime overlay (linker + libs as real files)
 tests/test_arch64_autodetect.sh      regression test for the 64-bit-only donor detection and ARCH64_RUNTIME=auto decision

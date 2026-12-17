@@ -11,7 +11,7 @@ toolkit's fspatch.py / contextpatch.py, e2fsdroid and mkfs.erofs look the paths
 up *with* the mount point (`system/bin/init`), so every lookup misses and both
 repackers fall back to their defaults: every file gets `root:root` and
 `u:object_r:system_file`, instead of the real owner/mode/label.  The repack
-still "succeeds", and with SELinux enforcing the ROM cannot boot (issue #2).
+still "succeeds", and with SELinux enforcing the ROM cannot boot (issue yudharn/Porting-HyperOS-Marble#2).
 
 The extractors disagree between builds: imgextractor (ext4) already writes
 `system/...`, some extract.erofs builds keep the mount point, the 2.0.0 build
@@ -134,7 +134,7 @@ def normalize(root, name):
     # ("/system"): with only the "/" entry, contextpatch added "/system
     # u:object_r:system_file" and the image root stayed system_file. marble
     # mounts the system image at "/" (system-as-root), so zygote then fails
-    # mount("/", MS_SLAVE) with a mounton denial and never starts (issue #2).
+    # mount("/", MS_SLAVE) with a mounton denial and never starts (issue yudharn/Porting-HyperOS-Marble#2).
     # Write the root label to "/", "/<part>" and "/<part>/".
     # For a nested image (root/system/bin/init) "/<part>" in the extractor
     # output is the real "system" directory, so it must not be used as the

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regression test for the launcher/Recents fix (issue #2).
+# Regression test for the launcher/Recents fix (issue yudharn/Porting-HyperOS-Marble#2).
 #
 # The donor system_ext init.miui.ext.rc sets ro.miui.product.home from the BASE
 # brand: with the marble base (POCO) it takes the POCO branch and sets

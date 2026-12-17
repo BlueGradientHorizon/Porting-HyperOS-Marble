@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression test for cellbroadcast_from_base (port_extras.sh).
 #
-# Issue #8: a donor that only ships com.android.cellbroadcastservice (no
+# Issue #3: a donor that only ships com.android.cellbroadcastservice (no
 # com.android.cellbroadcastreceiver) makes MiuiPhoneUtils throw
 # "IllegalArgumentException: Unknown component" and emergency alerts cannot arrive.
 # auto must copy the receiver from the base (with its privapp allowlist), and do

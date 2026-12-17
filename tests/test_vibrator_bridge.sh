@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regression test for the marble vibrator bridge (issue #4):
+# Regression test for the marble vibrator bridge (issue #2):
 # scripts/vibrator_bridge_fix.py labels the vendor bridge files, adds the
 # hal_vibrator_default self-call rule to vendor_sepolicy.cil and removes the
 # stale precompiled policy so init compiles the CIL; the device tree files exist

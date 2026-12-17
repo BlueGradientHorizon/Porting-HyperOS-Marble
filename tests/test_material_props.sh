@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression test for material_props (port_extras.sh).
 #
-# Issue #5: HyperOS 4 Settings (MiuiDisplaySettings) only shows "Advanced textures"
+# Issue yudharn/Porting-HyperOS-Marble#5: HyperOS 4 Settings (MiuiDisplaySettings) only shows "Advanced textures"
 # when persist.sys.background_blur_supported=true and "Visual style" when
 # persist.sys.bionic_material_supported=true, and miuix HyperMaterialUtils reads the
 # other three props. The donor does not ship them, so the toggles are missing.

@@ -46,57 +46,57 @@ jobs:
         run: bash tests/test_arch64_autodetect.sh
 
       - name: fs_config / file_contexts regression test
-        # Issue #2: an extractor that writes keys without the mount point made
+        # Issue yudharn/Porting-HyperOS-Marble#2: an extractor that writes keys without the mount point made
         # both repackers fall back to root:root + u:object_r:system_file.
         run: bash tests/test_configfix.sh
 
       - name: Google static overlay regression test
-        # Issue #2: GoogleExtServicesConfigOverlay.apk / ModuleMetadataGoogleOverlay.apk
+        # Issue yudharn/Porting-HyperOS-Marble#2: GoogleExtServicesConfigOverlay.apk / ModuleMetadataGoogleOverlay.apk
         # point config_* at a GMS package the donor may not ship, which kills
         # system_server before zygote.
         run: bash tests/test_google_overlays.sh
 
       - name: iorapd prop regression test
-        # Issue #2: an A17 donor's PrereadEnable=true starts iorapd, which
+        # Issue yudharn/Porting-HyperOS-Marble#2: an A17 donor's PrereadEnable=true starts iorapd, which
         # crash-loops without /dev/iorap_dev on the marble 5.10 kernel.
         run: bash tests/test_iorapd.sh
 
       - name: shared-library multiArch fallback regression test
-        # Issue #2: A17 rejects a donor multiArch APK with only 64-bit libs on a
+        # Issue yudharn/Porting-HyperOS-Marble#2: A17 rejects a donor multiArch APK with only 64-bit libs on a
         # 64-32 target, which leaves com.android.phone without any shared library.
         run: bash tests/test_shared_lib_fix.sh
 
       - name: launcher home / Recents regression test
-        # Issue #2: the donor rc sets ro.miui.product.home from the POCO base
+        # Issue yudharn/Porting-HyperOS-Marble#2: the donor rc sets ro.miui.product.home from the POCO base
         # brand, so Recents treats the donor launcher as a third-party home.
         run: bash tests/test_launcher_home.sh
 
       - name: material props / Advanced textures regression test
-        # Issue #5: HyperOS 4 Settings hides "Advanced textures" and "Visual style"
+        # Issue yudharn/Porting-HyperOS-Marble#5: HyperOS 4 Settings hides "Advanced textures" and "Visual style"
         # unless the persist.sys background blur / bionic material props are set.
         run: bash tests/test_material_props.sh
 
       - name: AI button entry regression test
-        # Issue #6: the donor mi_ext cust feature enables the "AI button" Settings
+        # Issue yudharn/Porting-HyperOS-Marble#6: the donor mi_ext cust feature enables the "AI button" Settings
         # row on marble, which has no AI key.
         run: bash tests/test_ai_key.sh
 
       - name: rear screen payload regression test
-        # Issue #7: a donor with a rear display ships com.xiaomi.subscreencenter,
+        # Issue yudharn/Porting-HyperOS-Marble#7: a donor with a rear display ships com.xiaomi.subscreencenter,
         # which only keeps a listener and an alarm resident on marble.
         run: bash tests/test_rear_screen.sh
 
       - name: cell broadcast receiver regression test
-        # Issue #8: a donor without com.android.cellbroadcastreceiver makes
+        # Issue #3: a donor without com.android.cellbroadcastreceiver makes
         # MiuiPhoneUtils throw "Unknown component" and drops emergency alerts.
         run: bash tests/test_cellbroadcast.sh
 
       - name: vendor HAL note regression test
-        # Issues #3/#4: an A17 framework waits for AIDL IR/vibrator instances the
+        # Issues #1/#2: an A17 framework waits for AIDL IR/vibrator instances the
         # base vendor only provides as HIDL / with a Xiaomi instance name.
         run: bash tests/test_vendor_hal_note.sh
       - name: vibrator bridge regression test
-        # Issue #4: own vendor AIDL IVibrator/default bridge, file labels,
+        # Issue #2: own vendor AIDL IVibrator/default bridge, file labels,
         # minimal hal_vibrator_default CIL rule and stale precompiled policy removal.
         run: bash tests/test_vibrator_bridge.sh
 
