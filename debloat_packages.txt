@@ -7,34 +7,34 @@
 # Prefix with '!' to KEEP it (never removed, overrides the lists above).
 
 # ---- Android / AOSP
-com.android.bips                              | Default Printing Service
-com.android.bookmarkprovider                  | Bookmark Provider
-com.android.cellbroadcastreceiver             | Emergency alerts
-com.android.cellbroadcastreceiver.overlay.common
-com.android.emergency                         | SOS Calling
-com.android.printspooler                      | Printing service
-com.android.stk                               | SIM Tool-kit
-com.android.egg                               | Easter egg
-com.android.traceur                          | System Tracing
-com.android.dynsystem                        | Dynamic System Updates (GSI)
+# com.android.bips                              | Default Printing Service
+com.android.bookmarkprovider                    | Bookmark Provider
+# com.android.cellbroadcastreceiver             | Emergency alerts
+# com.android.cellbroadcastreceiver.overlay.common
+# com.android.emergency                         | SOS Calling
+# com.android.printspooler                      | Printing service
+# com.android.stk                               | SIM Tool-kit
+# com.android.egg                               | Easter egg
+com.android.traceur                             | System Tracing
+com.android.dynsystem                           | Dynamic System Updates (GSI)
 
 # ---- Google
-com.google.android.apps.tachyon               | Google Meet
-com.google.android.apps.subscriptions.red     | Google One
-com.google.android.as.oss                     | Private Compute Services
-com.google.android.apps.docs                  | Google Docs
-com.google.android.apps.wellbeing             | Digital Wellbeing
-com.google.android.feedback                   | Feedback app
-com.google.android.marvin.talkback            | TalkBack
+com.google.android.apps.tachyon                | Google Meet
+com.google.android.apps.subscriptions.red      | Google One
+com.google.android.as.oss                      | Private Compute Services
+com.google.android.apps.docs                   | Google Docs
+com.google.android.apps.wellbeing              | Digital Wellbeing
+com.google.android.feedback                    | Feedback app
+com.google.android.marvin.talkback             | TalkBack
 com.google.android.printservice.recommendation | Mobile Printing
-com.google.ar.lens                            | AR Lens
-com.google.android.gms.supervision            | Family Link / parental controls
-com.google.android.safetycore                 | SafetyCore (sensitive image scanner)
-com.google.android.contactkeys               | Key Verifier
+com.google.ar.lens                             | AR Lens
+com.google.android.gms.supervision             | Family Link / parental controls
+com.google.android.safetycore                  | SafetyCore (sensitive image scanner)
+com.google.android.contactkeys                 | Key Verifier
 
 # Optional Google apps - some features are lost, remove the '#' if you want them:
 # com.google.android.googlequicksearchbox     | Google app (300 MB): Assistant, Gboard voice typing, Circle to Search, search widget go away too
-com.google.android.apps.turbo               | Device Health Services (Adaptive Battery goes with it)
+com.google.android.apps.turbo                 | Device Health Services (Adaptive Battery goes with it)
 
 # ---- Xiaomi apps
 com.miui.player                               | Mi Music
@@ -50,13 +50,13 @@ com.mipay.wallet.id                           | Mi Wallet
 com.miui.analytics                            | Analytics / telemetry
 com.miui.android.fashiongallery               | Wallpaper Carousel
 com.miui.bugreport                            | Bug report
-com.miui.compass                              | Compass
+# com.miui.compass                            | Compass
 com.miui.mishare.connectivity                 | Mi Share
 com.miui.msa.global                           | MSA (ads)
 com.miui.notes                                | Notes
 com.xiaomi.joyose                             | Joyose (game performance/thermal profiles)
 com.xiaomi.midrop                             | Mi Drop / ShareMe
-com.xiaomi.scanner                            | Scanner
+# com.xiaomi.scanner                          | Scanner
 com.iflytek.inputmethod.miui                  | iFlytek keyboard (Gboard becomes default)
 com.miui.audiomonitor
 com.miui.hybrid                               | Quick Apps
@@ -70,12 +70,14 @@ com.mipay.wallet                              | Mi Wallet (global)
 com.xiaomi.payment                            | Mi Payment SDK
 com.miui.greenguard                           | Family Guard / Kids
 com.miui.carlink                              | Car with Mi
+com.xiaomi.vipaccount                         | Mi Community
+com.duokan.reader                             | Books reader
 
 # Optional Xiaomi apps - some features are lost, remove the '#' if you want them:
 # com.duokan.phone.remotecontroller           | Mi Remote (IR blaster) - do NOT remove if you use the IR remote
 # com.miui.contentcatcher                     | Content Catcher (saran konten; App Vault/rekomendasi)
 # com.miui.catcherpatch                       | Content Catcher companion
-com.xiaomi.aiasst.service                    | AI Translation / call captions
+com.xiaomi.aiasst.service                     | AI Translation / call captions
 # com.miui.cit                                | hardware test (CIT), service dial code only
 # com.miui.tsmclient                          | Mi Pay NFC - do NOT remove if you use Xiaomi NFC payments
 
@@ -96,10 +98,10 @@ AndroidAutoStub
 BuiltInPrintService
 PrintSpooler
 GooglePrintRecommendationService
-HotwordEnrollmentYGoogleHEXAGON_WIDEBAND   | "Hey Google" hotword
-HotwordEnrollmentXGoogleHEXAGON_WIDEBAND   | "Hey Google" hotword
-MusicFX                                    | audio effects panel
-DownloadProviderUi                         | Downloads app (the provider stays)
+HotwordEnrollmentYGoogleHEXAGON_WIDEBAND     | "Hey Google" hotword
+HotwordEnrollmentXGoogleHEXAGON_WIDEBAND     | "Hey Google" hotword
+# MusicFX                                    | audio effects panel
+DownloadProviderUi                           | Downloads app (the provider stays)
 
 # ---- Xiaomi
 PersonalAssistant                          | App Vault / home screen left widget
@@ -113,16 +115,16 @@ MiShare                                    | Mi Share / Quick Share
 MiMover                                    | Mi Mover
 MiService                                  | Services & Feedback
 MiuiBugReport
-MiuiCompass
+# MiuiCompass
 MiGalleryLockscreen                        | Wallpaper Carousel
-MiuiScanner
+# MiuiScanner
 SoundRecorder
 AiAsstVision
 
 # ============================================================================
 # Path (contains '/') - relative to the ported partition root, removed exactly.
 # ============================================================================
-product/data-app/MiuiScanner                 | Scanner
+# product/data-app/MiuiScanner                 | Scanner
 product/app/SogouIME                         | Sogou keyboard
 product/data-app/BaiduIME                    | Baidu keyboard
 product/priv-app/MIUIFindDeviceCN            | Find Device CN
@@ -144,7 +146,7 @@ product/data-app/SuperWallpaperMars
 product/data-app/MiuiVideoPlayer
 product/data-app/MiBrowser
 product/app/GoogleTTS
-product/priv-app/Weather
+# product/priv-app/Weather
 product/app/AiAsstVision
 system_ext/app/MiuiAudioMonitor
 product/app/MiGameService_GameAI
