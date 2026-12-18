@@ -2367,30 +2367,30 @@ main() {
 
     # ---------------- 1-2. BASE + PORT (parallel)
     group_start "1-2/7 Base ROM ($TARGET_DEVICE) + Port ROM (donor) [parallel]"
-    local base_file port_file base_is_url=0 port_is_url=0 base_total=0 port_total=0
+    local base_file port_file base_src port_src base_is_url=0 port_is_url=0 base_total=0 port_total=0
     if [[ $BASE_ROM =~ ^https?:// ]]; then
-        base_file="$WORK/dl/base_rom"; base_is_url=1
+        base_file="$WORK/dl/base_rom"; base_src="$BASE_ROM"; base_is_url=1
         base_total=$(url_size "$BASE_ROM")
         log "download base_rom: $BASE_ROM"
     else
         [[ -f $BASE_ROM ]] || die "file not found: $BASE_ROM"
-        base_file=$(readlink -f "$BASE_ROM")
+        base_file=$(readlink -f "$BASE_ROM"); base_src=$base_file
         log "base_rom (local): $base_file"
     fi
     if [[ $PORT_ROM =~ ^https?:// ]]; then
-        port_file="$WORK/dl/port_rom"; port_is_url=1
+        port_file="$WORK/dl/port_rom"; port_src="$PORT_ROM"; port_is_url=1
         port_total=$(url_size "$PORT_ROM")
         log "download port_rom: $PORT_ROM"
     else
         [[ -f $PORT_ROM ]] || die "file not found: $PORT_ROM"
-        port_file=$(readlink -f "$PORT_ROM")
+        port_file=$(readlink -f "$PORT_ROM"); port_src=$port_file
         log "port_rom (local): $port_file"
     fi
     local base_dl_rc="$WORK/dl/base.dl.rc" port_dl_rc="$WORK/dl/port.dl.rc"
     rm -f "$base_dl_rc" "$port_dl_rc"
-    rom_worker base "$base_file" "$base_is_url" "$base_dl_rc" "$B_IMG" base all &
+    rom_worker base "$base_src" "$base_is_url" "$base_dl_rc" "$B_IMG" base all &
     local base_pid=$!
-    rom_worker port "$port_file" "$port_is_url" "$port_dl_rc" "$P_IMG" port "${PORT_PARTITIONS// /,}" &
+    rom_worker port "$port_src" "$port_is_url" "$port_dl_rc" "$P_IMG" port "${PORT_PARTITIONS// /,}" &
     local port_pid=$!
 
     # Combined download status: one line shows the state of both ROM downloads.
