@@ -149,7 +149,7 @@ millet_fix() {
     done
     set_prop "$P_FS/product/etc/build.prop" "$key" "$val"
     ok "Millet: $key = $val (from base $src; donor: ${old:-empty})"
-    log "Millet: with a custom BOOT_IMG kernel, this value must match the netlink that kernel registers"
+    log "Millet: with a custom MELT_URL kernel, this value must match the netlink that kernel registers"
 }
 
 # ------------------------------------------------------------------ device_features

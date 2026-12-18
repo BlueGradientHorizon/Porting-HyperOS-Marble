@@ -48,7 +48,9 @@ INSTALLER=${INSTALLER:-auto}                # auto | base (META-INF from the bas
 RECOVERY_SUPER=${RECOVERY_SUPER:-raw}      # INSTALLER=ours only: raw = images/super.img | zst = images/super.img.zst
 SUPER_SINGLE=${SUPER_SINGLE:-true}         # INSTALLER=base: true = single images/super.img (raw) | false = super.img.0..N like the base zip
 RECOVERY_IMG=${RECOVERY_IMG:-}              # optional: URL/path of a custom recovery.img (OrangeFox etc.)
-BOOT_IMG=${BOOT_IMG:-}                      # optional: URL/path of a custom boot.img (kernel), replaces the base boot.img
+MELT_URL=${MELT_URL-latest}                 # URL/path of a Melt-like AnyKernel3 installer zip (kernel Image + modules); latest = latest release of KERNEL_REPO; empty = stock base kernel
+INCLUDE_KERNELSU=${INCLUDE_KERNELSU:-true}  # apply bs_patches/ksu.p from the installer to the kernel Image (false = stock Image)
+KERNEL_REPO=${KERNEL_REPO:-BlueGradientHorizon/android_kernel_xiaomi_marble} # owner/repo for MELT_URL=latest
 GBOARD_APK=${GBOARD_APK:-https://github.com/Yudharmdn/boot-melt-rebase/releases/download/boot-melt-rebase/LatinImeGoogle.apk}  # default stock Gboard installed as a system keyboard
 GBOARD_DIR=${GBOARD_DIR:-product/app/LatinImeGoogle}
 GBOARD_PACKAGE=${GBOARD_PACKAGE:-com.charlie.android.inputmethod.latin}   # package expected from GBOARD_APK
@@ -124,6 +126,8 @@ source "$SCRIPT_DIR/port_gms.sh"
 source "$SCRIPT_DIR/port_chrome.sh"
 # shellcheck source=port_apps.sh
 source "$SCRIPT_DIR/port_apps.sh"
+# shellcheck source=kernel_installer.sh
+source "$SCRIPT_DIR/kernel_installer.sh"
 
 # ------------------------------------------------------------------ fetch
 fetch() { # src dest_dir name -> echo path
@@ -1027,10 +1031,10 @@ kernel_note() {
     local sdk
     sdk=$(get_prop "$P_FS/system/system/build.prop" ro.build.version.sdk)
     [[ ${sdk:-0} -ge 37 ]] || return 0
-    if [[ -n $BOOT_IMG ]]; then
-        log "kernel: Android $sdk donor, BOOT_IMG is set -> it must provide epoll_pwait2 (a 5.10 kernel with the backport, e.g. Glow-Kernel 5.10.265, is enough)"
+    if [[ -n $MELT_URL ]]; then
+        log "kernel: Android $sdk donor, MELT_URL installer is set -> its kernel must provide epoll_pwait2 (Melt/Glow 5.10 backports it)"
     else
-        warn "kernel: Android $sdk donor -> the framework calls epoll_pwait2 (Linux 5.11+), the base boot.img kernel (5.10.236) does not. RenderThread logs 'Poll failed ... Function not implemented' and the boot hangs. Set BOOT_IMG to a kernel that provides it (Glow-Kernel 5.10.265 is confirmed working), see README, If it bootloops"
+        warn "kernel: Android $sdk donor -> the framework calls epoll_pwait2 (Linux 5.11+), the base boot.img kernel (5.10.236) does not. RenderThread logs 'Poll failed ... Function not implemented' and the boot hangs. Set MELT_URL to a Melt-like kernel installer (default latest), see README, If it bootloops"
     fi
 }
 
@@ -1729,12 +1733,16 @@ patch_vendor_fstab() {
 }
 
 patch_vendor_boot() {
-    local img="$B_IMG/vendor_boot.img" t="$WORK/vendor_boot" c ent fmt cp patched=0
-    [[ -f $img ]] || { warn "vendor_boot.img missing, first-stage fstab not patched"; return 0; }
+    local img="$B_IMG/vendor_boot.img" t="$WORK/vendor_boot" c ent fmt cp patched=0 kernel_mods=0 rc=0
+    if [[ ! -f $img ]]; then
+        if kernel_enabled; then die "kernel: vendor_boot.img missing, cannot patch fstab or install Melt modules"; fi
+        warn "vendor_boot.img missing, first-stage fstab not patched"; return 0
+    fi
     rm -rf "$t"; mkdir -p "$t"
     (
         cd "$t"
         magiskboot unpack -h "$img" >/dev/null 2>&1 || exit 3
+        if kernel_enabled; then kernel_adapt_vendor_boot_dtb dtb; fi
         shopt -s nullglob
         for c in ramdisk.cpio vendor_ramdisk/*.cpio; do
             [[ -f $c ]] || continue
@@ -1750,25 +1758,49 @@ patch_vendor_boot() {
                 magiskboot cpio "$cp" "add 0644 $ent x/$ent" >/dev/null 2>&1
                 patched=1
             done < <(find x -type f -name 'fstab.*' -print0)
+            if [[ $kernel_mods == 0 ]] && kernel_enabled && [[ -d x/lib/modules ]]; then
+                kernel_install_vendor_boot_modules_cpio "$cp" x
+                kernel_mods=1
+            fi
             if [[ $cp != "$c" ]]; then
                 magiskboot compress="$fmt" "$cp" "$c.new" >/dev/null 2>&1 || exit 5
                 mv -f "$c.new" "$c"; rm -f "$cp"
             fi
         done
         rm -rf x
-        [[ $patched == 1 ]] || exit 4
+        if kernel_enabled && [[ $kernel_mods != 1 ]]; then exit 6; fi
+        [[ $patched == 1 || $kernel_mods == 1 ]] || exit 4
         magiskboot repack "$img" new.img >/dev/null 2>&1 || exit 5
         mv -f new.img "$img"
-    ) || {
-        case $? in
+    ) || rc=$?
+    if [[ $rc -ne 0 ]]; then
+        rm -rf "$t"
+        if kernel_enabled; then
+            case $rc in
+                3) die "kernel: magiskboot failed to unpack vendor_boot" ;;
+                4) die "kernel: no fstab or lib/modules found in the vendor_boot ramdisk" ;;
+                5) die "kernel: vendor_boot repack failed" ;;
+                6) die "kernel: vendor_boot ramdisk has no lib/modules, cannot install Melt modules" ;;
+                *) die "kernel: vendor_boot module/dtb install failed (rc=$rc)" ;;
+            esac
+        fi
+        case $rc in
             3) warn "magiskboot failed to unpack vendor_boot" ;;
             4) warn "no fstab in the vendor_boot ramdisk (the first-stage fstab may be in dtb/boot)" ;;
             *) warn "vendor_boot repack failed, using the original vendor_boot" ;;
         esac
-        rm -rf "$t"; return 0
-    }
+        return 0
+    fi
     rm -rf "$t"
-    ok "vendor_boot: first-stage fstab patched"
+    if kernel_enabled; then
+        if [[ $patched == 1 ]]; then
+            ok "vendor_boot: first-stage fstab patched, Melt modules + dtb installed"
+        else
+            ok "vendor_boot: Melt modules + dtb installed"
+        fi
+    elif [[ $patched == 1 ]]; then
+        ok "vendor_boot: first-stage fstab patched"
+    fi
 }
 
 patch_vbmeta() {
@@ -1888,21 +1920,40 @@ build_super() {
 
 # ------------------------------------------------------------------ boot custom
 replace_boot() { # path of the base boot.img in the package
-    local dst=$1 src magic ssz dsz hv
-    src=$(fetch "$BOOT_IMG" "$WORK/dl" boot_custom.img)
-    magic=$(head -c 8 "$src" | od -An -c | tr -d ' ')
-    [[ $magic == "ANDROID!" ]] || die "BOOT_IMG is not an Android boot image (first 8 bytes: $(head -c 8 "$src" | od -An -tx1 | tr -d '\n'))"
-    ssz=$(stat -c%s "$src")
-    if [[ -f $dst ]]; then
-        dsz=$(stat -c%s "$dst")
-        if [[ $ssz -gt $dsz ]]; then
-            die "custom boot.img ($ssz bytes) is larger than the base boot.img ($dsz bytes = partition size)"
-        fi
+    local dst=$1 src="${KERNEL_IMAGE_FILE:-}" t="$WORK/boot_repack" orig new ssz dsz hv variant rc=0
+    [[ -n $src && -f $src ]] || die "boot: no prepared Melt kernel Image (kernel_prepare failed?)"
+    [[ -f $dst ]] || die "boot: base boot.img missing, cannot inject the Melt kernel"
+    orig=$(readlink -f "$dst")
+    rm -rf "$t"; mkdir -p "$t"
+    (
+        cd "$t"
+        magiskboot unpack "$orig" >/dev/null 2>&1 || exit 3
+        [[ -f kernel ]] || exit 4
+        cp -f "$src" kernel
+        magiskboot repack "$orig" new.img >/dev/null 2>&1 || exit 5
+    ) || rc=$?
+    if [[ $rc -ne 0 ]]; then
+        rm -rf "$t"
+        case $rc in
+            3) die "boot: magiskboot failed to unpack the base boot.img" ;;
+            4) die "boot: unpacked base boot.img has no kernel" ;;
+            *) die "boot: magiskboot failed to repack boot.img with the Melt Image" ;;
+        esac
     fi
-    hv=$(od -An -tu4 -j40 -N4 "$src" | tr -d ' ')
-    if [[ -f $dst ]]; then boot_compat "$dst" "$src"; fi
-    cp -f "$src" "$dst"
-    ok "boot.img replaced: ${BOOT_IMG##*/} ($(( ssz / 1048576 )) MB, header v$hv)"
+    new="$t/new.img"
+    [[ -f $new ]] || { rm -rf "$t"; die "boot: repacked boot.img is missing"; }
+    ssz=$(stat -c%s "$new")
+    dsz=$(stat -c%s "$dst")
+    if [[ $ssz -gt $dsz ]]; then
+        rm -rf "$t"
+        die "Melt boot.img ($ssz bytes) is larger than the base boot.img ($dsz bytes = partition size)"
+    fi
+    boot_compat "$dst" "$new"
+    hv=$(od -An -tu4 -j40 -N4 "$new" | tr -d ' ')
+    cp -f "$new" "$dst"
+    rm -rf "$t"
+    if is_true "$KERNEL_KSU_INCLUDED"; then variant="KernelSU"; else variant="stock, no KernelSU"; fi
+    ok "boot.img: kernel Image replaced from Melt installer ($variant, $(( ssz / 1048576 )) MB, header v$hv)"
 }
 
 boot_ramdisk_size() { # boot.img -> ramdisk size (bytes) from the header
@@ -2205,7 +2256,7 @@ main() {
     # base partitions extracted then rebuilt: vendor & odm always (patched),
     # vendor_dlkm only if EXT4 is requested (otherwise used as-is from the base)
     BASE_REBUILD="vendor odm"
-    if in_list vendor_dlkm "$EXT4_PARTITIONS"; then BASE_REBUILD+=" vendor_dlkm"; fi
+    if in_list vendor_dlkm "$EXT4_PARTITIONS" || [[ -n $MELT_URL ]]; then BASE_REBUILD+=" vendor_dlkm"; fi
     for p in $EXT4_PARTITIONS; do
         if ! in_list "$p" "$PORT_PARTITIONS $BASE_REBUILD"; then
             die "ext4_partitions: '$p' unknown. Choices: $PORT_PARTITIONS $BASE_REBUILD"
@@ -2238,7 +2289,13 @@ main() {
     check_url BASE_ROM "$BASE_ROM"
     check_url PORT_ROM "$PORT_ROM"
     if [[ -n $RECOVERY_IMG ]]; then check_url RECOVERY_IMG "$RECOVERY_IMG"; fi
-    if [[ -n $BOOT_IMG ]]; then check_url BOOT_IMG "$BOOT_IMG"; fi
+    if [[ -n $MELT_URL && ${MELT_URL,,} == latest ]]; then
+        MELT_URL=$(kernel_latest_release_url)
+    fi
+    if [[ -n $MELT_URL ]]; then
+        check_url KERNEL_INSTALLER "$MELT_URL"
+        if is_true "$INCLUDE_KERNELSU"; then kernel_ensure_hpatchz; fi
+    fi
     if [[ -n $GBOARD_APK ]]; then check_url GBOARD_APK "$GBOARD_APK"; fi
     if [[ -n ${CHROME_APK:-} ]]; then check_url CHROME_APK "$CHROME_APK"; fi
     apps_check_urls   # CAMERA_APK
@@ -2318,6 +2375,7 @@ main() {
     [[ -n $port_ver ]] || port_ver=$(get_prop "$P_FS/system/system/build.prop" ro.build.version.incremental)
     [[ -n $port_ver ]] || port_ver=unknown
     log "donor=$donor  base=$base_dev  port version=$port_ver"
+    kernel_prepare
 
     # compatibility: sepolicy mapping & VINTF
     local sver
@@ -2347,7 +2405,7 @@ main() {
     patch_props "$donor" "$base_dev"
     props_effective
     iorapd_fix    # A17 donor: persist.sys.stability.PrereadEnable=false (no /dev/iorap_dev on 5.10)
-    kernel_note   # A17 donor: epoll_pwait2 is not in the stock 5.10 kernel (BOOT_IMG)
+    kernel_note   # A17 donor: epoll_pwait2 is not in the stock 5.10 kernel (MELT_URL)
     apk_stub_note    # 0-byte APK placeholders (PackageManager logs 'Failed to parse')
     if is_true "$OVERLAY_FIX"; then fix_overlays "$donor" "$base_dev"; fi
     report_app_sizes
@@ -2392,6 +2450,7 @@ main() {
             rm -rf "${P_FS:?}/$p"
         fi
     done
+    kernel_install_vendor_dlkm_modules
     for p in $BASE_REBUILD; do
         [[ -d $B_FS/$p ]] || continue
         if in_list "$p" "$EXT4_PARTITIONS"; then
@@ -2455,7 +2514,7 @@ main() {
         cp -f "$rec" "$pkg/images/recovery.img"
         ok "recovery.img replaced: $(basename "$RECOVERY_IMG")"
     fi
-    if [[ -n $BOOT_IMG ]]; then replace_boot "$pkg/images/boot.img"; fi
+    if [[ -n $MELT_URL ]]; then replace_boot "$pkg/images/boot.img"; fi
     if [[ -z $RECOVERY_IMG ]]; then
         rm -f "$pkg/images/recovery.img"
         log "recovery.img not included (the phone recovery is not overwritten)"
@@ -2483,7 +2542,7 @@ main() {
         echo "disable_encryption=$DISABLE_ENCRYPTION"; echo "rw_mount=$RW_MOUNT"
         echo "disable_avb=$DISABLE_AVB"; echo "debug_adb=$DEBUG_ADB"
         echo "super_size=$SUPER_SIZE"; echo "super_format=$RECOVERY_SUPER"
-        echo "boot_img=${BOOT_IMG:-base}"; echo "installer=$mode"
+        echo "kernel_installer=${MELT_URL:-stock}"; echo "include_kernelsu=$INCLUDE_KERNELSU"; echo "installer=$mode"
         echo "anti_ver=${ANTI_VER:-unknown}"; echo "build_date=$stamp"
     } > "$pkg/META-INF/port_info.txt"
     ls -la "$pkg/images"

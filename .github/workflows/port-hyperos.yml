@@ -3,7 +3,7 @@ name: Port HyperOS -> marble (Recovery)
 # Quick-port HyperOS from a donor device to the POCO F5 (marble).
 # Base (firmware, vendor_boot, dtbo, vendor, odm, vendor_dlkm) = xiaomi.eu marble zip
 # Port (system, system_ext, product, mi_ext)                   = donor HyperOS full OTA ROM
-# boot.img = the boot_img_url input (custom kernel, empty = stock base kernel); recovery.img is not included.
+# boot.img = kernel Image from the melt_url installer (custom kernel; empty = stock base kernel); recovery.img is not included.
 # Output: recovery flashable zip (OrangeFox). With INSTALLER=base the layout matches the xiaomi.eu zip:
 #   META-INF/ (installer, flash only, no wipe) + images/*.img + images/super.img (single raw unless SUPER_SINGLE=false)
 
@@ -95,11 +95,16 @@ on:
         options:
           - "off"
           - "true"
-      boot_img_url:
-        description: "Custom boot.img URL (kernel). Empty (default) = stock marble kernel from the base ROM, safest for a first flash. Android 17 donors need a kernel with epoll_pwait2 (Glow-Kernel 5.10.265 works). Melt-Rebase example: https://github.com/Yudharmdn/boot-melt-rebase/releases/download/boot-melt-rebase/boot.img"
+      melt_url:
+        description: "Kernel installer archive URL (expected: Melt-like AnyKernel3 zip with anykernel.sh, Image.7z, _modules_hyperos.7z, _dtb.7z and bs_patches/ksu.p, e.g. Melt-marble-*-multi.zip). Default 'latest' = latest release of BlueGradientHorizon/android_kernel_xiaomi_marble; empty = stock marble kernel from the base ROM"
         required: false
-        default: ""
+        default: "latest"
         type: string
+      include_kernelsu:
+        description: "Apply KernelSU (bs_patches/ksu.p from the installer) to the kernel Image. Default true; false = stock (unpatched) Image from the installer"
+        required: false
+        default: true
+        type: boolean
       camera_apk_url:
         description: "MiuiCamera APK URL. Empty = keep the camera from the base/donor"
         required: false
@@ -203,7 +208,9 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq aria2 zstd zip unzip e2fsprogs python3 default-jre-headless >/dev/null
+          sudo apt-get install -y -qq aria2 zstd zip unzip e2fsprogs python3 default-jre-headless device-tree-compiler >/dev/null
+          # 7z unpacks Image.7z / _modules_hyperos.7z from the Melt-like kernel installer
+          sudo apt-get install -y -qq 7zip >/dev/null 2>&1 || sudo apt-get install -y -qq p7zip-full >/dev/null
           # apksigner + zipalign to sign the patched AOD overlay (the Android SDK was removed in the disk step).
           # Not fatal: if the packages are missing, port.sh only prints a warning.
           sudo apt-get install -y -qq apksigner zipalign >/dev/null || echo "::warning::apksigner/zipalign not available, AOD overlay is not signed"
@@ -269,6 +276,7 @@ jobs:
       - name: Port ROM
         id: port
         env:
+          GH_TOKEN: ${{ github.token }}
           BASE_ROM: ${{ inputs.base_rom_url }}
           PORT_ROM: ${{ inputs.port_rom_url }}
           SUPER_SIZE: ${{ inputs.super_size }}
@@ -282,7 +290,8 @@ jobs:
           DEVICE_ANTI: ${{ inputs.device_anti }}
           INSTALLER: ${{ inputs.installer }}
           ARCH64_RUNTIME: ${{ inputs.arch64_runtime }}
-          BOOT_IMG: ${{ inputs.boot_img_url }}
+          MELT_URL: ${{ inputs.melt_url }}
+          INCLUDE_KERNELSU: ${{ inputs.include_kernelsu }}
           IORAPD: ${{ inputs.iorapd }}
           MATERIAL_PROPS: ${{ inputs.material_props }}
           EXTRA_PROPS: ${{ inputs.extra_props }}
@@ -375,6 +384,7 @@ jobs:
           UNLOCK_FEATURES: ${{ inputs.unlock_features }}
           INSTALLER: ${{ inputs.installer }}
           ARCH64_RUNTIME: ${{ inputs.arch64_runtime }}
+          INCLUDE_KERNELSU: ${{ inputs.include_kernelsu }}
           IORAPD: ${{ inputs.iorapd }}
           MATERIAL_PROPS: ${{ inputs.material_props }}
           EXTRA_PROPS: ${{ inputs.extra_props }}
@@ -394,6 +404,7 @@ jobs:
             echo "| Debug ADB | ${DEBUG_ADB} |"
             echo "| Installer | ${INSTALLER} |"
             echo "| arch64 runtime | ${ARCH64_RUNTIME:-auto} |"
+            echo "| include kernelsu | ${INCLUDE_KERNELSU:-true} |"
             echo "| iorapd prop | ${IORAPD:-auto} |"
             echo "| material props | ${MATERIAL_PROPS:-auto} |"
             echo "| extra props | ${EXTRA_PROPS:-off} |"
