@@ -181,19 +181,21 @@ dl_status_item() { # label is_url file total rcfile prev_bytes dt -> one line fr
 
 rom_worker() { # label src is_url dl_rcfile dst pfx want
     local label=$1 src=$2 is_url=$3 rcfile=$4 dst=$5 pfx=$6 want=$7
-    local TAG="[$label]" rc=0 lg="$WORK/dl/${pfx}_download.log"
+    local TAG="[$label]" rc=0 lg="$WORK/dl/${pfx}_download.log" file="$src"
     if (( is_url )); then
-        download_file "$src" "$WORK/dl/$pfx" "$lg" || rc=$?
+        # the monitor watches $WORK/dl/<pfx>_rom (matching the main base_file/port_file paths)
+        file="$WORK/dl/${pfx}_rom"
+        download_file "$src" "$file" "$lg" || rc=$?
         echo "$rc" > "$rcfile"
         if (( rc != 0 )); then
             warn "$label download failed (exit $rc): $(tail -n 3 "$lg" 2>/dev/null | tr '\n' ' ')"
             exit "$rc"
         fi
-        log "$label downloaded ($(du -h "$WORK/dl/$pfx" | cut -f1))"
+        log "$label downloaded ($(du -h "$file" | cut -f1))"
     else
         echo 0 > "$rcfile"
     fi
-    unpack_rom "$src" "$dst" "$pfx" "$want"
+    unpack_rom "$file" "$dst" "$pfx" "$want"
     ok "$label ROM unpacked"
 }
 
