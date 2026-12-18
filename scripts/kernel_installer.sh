@@ -65,19 +65,25 @@ kernel_ensure_kernelsu_ksud() {
 kernel_patch_boot_lkm() { # in_boot.img out_boot.img
     is_true "$INCLUDE_KERNELSU" || return 0
     local in=$1 out=$2 outdir outname log="$WORK/kernelsu_boot_patch.log"
+    local args
     [[ -n ${KERNELSU_KSKUD:-} && -x $KERNELSU_KSKUD ]] \
         || die "kernelsu: ksud is not prepared (kernel_ensure_kernelsu_ksud was not called?)"
     outdir=$(dirname "$out")
     outname=$(basename "$out")
+    args=(-b "$in" -o "$outdir" --out-name "$outname" --arch aarch64 --kmi "$KERNELSU_LKM_KMI")
+    if is_true "$DEBUG_ADB"; then
+        args+=(--allow-shell)
+    fi
     mkdir -p "$outdir"
     rm -f "$out"
-    if ! "$KERNELSU_KSKUD" boot-patch -b "$in" -o "$outdir" --out-name "$outname" \
-            --arch aarch64 --kmi "$KERNELSU_LKM_KMI" > "$log" 2>&1; then
+    if ! "$KERNELSU_KSKUD" boot-patch "${args[@]}" > "$log" 2>&1; then
         tail -n 30 "$log" >&2 || true
         die "kernelsu: ksud boot-patch failed for $in"
     fi
     [[ -s $out ]] || die "kernelsu: ksud boot-patch did not create $out"
-    ok "kernelsu: LKM injected into boot.img ramdisk (ksud ${KERNELSU_RELEASE}, KMI aarch64/${KERNELSU_LKM_KMI})"
+    local shell_note=""
+    if is_true "$DEBUG_ADB"; then shell_note=", allow_shell=1 (debug_adb)"; fi
+    ok "kernelsu: LKM injected into boot.img ramdisk (ksud ${KERNELSU_RELEASE}, KMI aarch64/${KERNELSU_LKM_KMI}${shell_note})"
 }
 
 kernel_anykernel_sha1() { # anykernel.sh KEY

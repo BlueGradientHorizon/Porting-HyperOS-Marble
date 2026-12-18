@@ -126,7 +126,7 @@ on:
         default: true
         type: boolean
       debug_adb:
-        description: "ADB + USB debugging (Security settings) enabled from boot (for logcat during a bootloop)"
+        description: "ADB + USB debugging (Security settings) enabled from boot (for logcat during a bootloop). When include_kernelsu is also true, ksud boot-patch runs with --allow-shell (allow_shell=1 in the boot ramdisk /ksu_config) so adb shell is allowed to get root without granting Shell in the KernelSU manager"
         required: false
         default: true
         type: boolean

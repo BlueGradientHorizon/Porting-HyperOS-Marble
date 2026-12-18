@@ -26,7 +26,7 @@ EXT4_PARTITIONS=${EXT4_PARTITIONS:-"vendor odm"}
 DISABLE_ENCRYPTION=${DISABLE_ENCRYPTION:-true}
 RW_MOUNT=${RW_MOUNT:-true}
 DISABLE_AVB=${DISABLE_AVB:-true}
-DEBUG_ADB=${DEBUG_ADB:-true}
+DEBUG_ADB=${DEBUG_ADB:-true}                # ADB + USB debugging (Security settings) from boot; with INCLUDE_KERNELSU=true also ksud boot-patch --allow-shell (shell root)
 DEVICE_ANTI=${DEVICE_ANTI:-}                 # the phone's 'fastboot getvar anti' value; empty = check skipped (warning only)
 SUPER_SIZE=${SUPER_SIZE:-auto}
 REPLACE_FROM_BASE=${REPLACE_FROM_BASE:-"device_features displayconfig overlay camera misound biometric"}
