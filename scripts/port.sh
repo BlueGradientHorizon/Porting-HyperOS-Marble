@@ -48,9 +48,8 @@ INSTALLER=${INSTALLER:-auto}                # auto | base (META-INF from the bas
 RECOVERY_SUPER=${RECOVERY_SUPER:-raw}      # INSTALLER=ours only: raw = images/super.img | zst = images/super.img.zst
 SUPER_SINGLE=${SUPER_SINGLE:-true}         # INSTALLER=base: true = single images/super.img (raw) | false = super.img.0..N like the base zip
 RECOVERY_IMG=${RECOVERY_IMG:-}              # optional: URL/path of a custom recovery.img (OrangeFox etc.)
-MELT_URL=${MELT_URL-latest}                 # URL/path of a Melt-like AnyKernel3 installer zip (kernel Image + modules); latest = latest release of KERNEL_REPO; empty = stock base kernel
+MELT_URL=${MELT_URL-https://github.com/BlueGradientHorizon/android_kernel_xiaomi_marble/releases/download/Melt-marble-v5.3/Melt-marble-v5.3-multi.zip} # URL/path of a Melt-like AnyKernel3 installer zip (kernel Image, modules, dtb/dtbo); empty = stock base kernel
 INCLUDE_KERNELSU=${INCLUDE_KERNELSU:-true}  # apply bs_patches/ksu.p from the installer to the kernel Image (false = stock Image)
-KERNEL_REPO=${KERNEL_REPO:-BlueGradientHorizon/android_kernel_xiaomi_marble} # owner/repo for MELT_URL=latest
 GBOARD_APK=${GBOARD_APK:-https://github.com/Yudharmdn/boot-melt-rebase/releases/download/boot-melt-rebase/LatinImeGoogle.apk}  # default stock Gboard installed as a system keyboard
 GBOARD_DIR=${GBOARD_DIR:-product/app/LatinImeGoogle}
 GBOARD_PACKAGE=${GBOARD_PACKAGE:-com.charlie.android.inputmethod.latin}   # package expected from GBOARD_APK
@@ -1032,9 +1031,9 @@ kernel_note() {
     sdk=$(get_prop "$P_FS/system/system/build.prop" ro.build.version.sdk)
     [[ ${sdk:-0} -ge 37 ]] || return 0
     if [[ -n $MELT_URL ]]; then
-        log "kernel: Android $sdk donor, MELT_URL installer is set -> its kernel must provide epoll_pwait2 (Melt/Glow 5.10 backports it)"
+        log "kernel: Android $sdk donor, MELT_URL installer is set -> Melt kernel provides epoll_pwait2 (5.10 backport, required by the Android 17 framework)"
     else
-        warn "kernel: Android $sdk donor -> the framework calls epoll_pwait2 (Linux 5.11+), the base boot.img kernel (5.10.236) does not. RenderThread logs 'Poll failed ... Function not implemented' and the boot hangs. Set MELT_URL to a Melt-like kernel installer (default latest), see README, If it bootloops"
+        warn "kernel: Android $sdk donor -> the framework calls epoll_pwait2 (Linux 5.11+), the base boot.img kernel (5.10.236) does not. RenderThread logs 'Poll failed ... Function not implemented' and the boot hangs. Set MELT_URL to the Melt installer (default: Melt-marble-v5.3-multi.zip; Melt has the epoll_pwait2 backport on 5.10), see README, If it bootloops"
     fi
 }
 
@@ -2289,9 +2288,6 @@ main() {
     check_url BASE_ROM "$BASE_ROM"
     check_url PORT_ROM "$PORT_ROM"
     if [[ -n $RECOVERY_IMG ]]; then check_url RECOVERY_IMG "$RECOVERY_IMG"; fi
-    if [[ -n $MELT_URL && ${MELT_URL,,} == latest ]]; then
-        MELT_URL=$(kernel_latest_release_url)
-    fi
     if [[ -n $MELT_URL ]]; then
         check_url KERNEL_INSTALLER "$MELT_URL"
         if is_true "$INCLUDE_KERNELSU"; then kernel_ensure_hpatchz; fi

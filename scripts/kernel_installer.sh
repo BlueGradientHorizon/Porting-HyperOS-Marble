@@ -3,8 +3,8 @@
 # =============================================================================
 #  Melt-like AnyKernel3 installer integration for port.sh
 #
-#  MELT_URL points to an installer zip (default: latest release of
-#  BlueGradientHorizon/android_kernel_xiaomi_marble, or a direct URL/path).
+#  MELT_URL points to an installer zip (default: Melt-marble-v5.3-multi.zip
+#  release asset; any direct HTTP(S) URL or local path works).
 #  Expected layout (Melt-marble-*-multi.zip / Glow-Kernel-*.zip):
 #    anykernel.sh        SHA1_STOCK / SHA1_KSU for Image.7z
 #    Image.7z            -> Image (stock kernel; bs_patches/ksu.p patches it to KSU)
@@ -37,58 +37,6 @@ kernel_sevenzip() {
         fi
     done
     return 1
-}
-
-# Resolve "latest" to the asset of the latest GitHub release of KERNEL_REPO.
-# Prints the asset URL only; progress goes to stderr (used in $(...)).
-kernel_latest_release_url() {
-    local repo=${KERNEL_REPO:-BlueGradientHorizon/android_kernel_xiaomi_marble}
-    local js="$WORK/latest_kernel_release.json" url
-    log "kernel: resolving latest release of $repo" >&2
-    if [[ -n ${GH_TOKEN:-} ]]; then
-        if ! curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -o "$js" \
-                "https://api.github.com/repos/$repo/releases/latest"; then
-            die "kernel: cannot query the latest release of $repo (GitHub API)"
-        fi
-    else
-        if ! curl -fsSL --retry 3 -o "$js" \
-                "https://api.github.com/repos/$repo/releases/latest"; then
-            die "kernel: cannot query the latest release of $repo (GitHub API)"
-        fi
-    fi
-    url=$(python3 - "$js" <<'PY'
-import json
-import sys
-
-try:
-    with open(sys.argv[1], encoding="utf-8") as f:
-        release = json.load(f)
-except Exception as exc:  # noqa: BLE001
-    print("invalid release JSON: %s" % exc, file=sys.stderr)
-    sys.exit(1)
-assets = [a for a in (release.get("assets") or [])
-          if str(a.get("name", "")).lower().endswith(".zip")]
-if not assets:
-    print("release %s has no .zip asset" % release.get("tag_name", "?"), file=sys.stderr)
-    sys.exit(1)
-
-
-def rank(asset):
-    name = str(asset.get("name", "")).lower()
-    if name.endswith("-multi.zip"):
-        return (0, name)
-    if "melt" in name or "glow" in name:
-        return (1, name)
-    return (2, name)
-
-
-asset = sorted(assets, key=rank)[0]
-print(asset.get("browser_download_url") or "")
-PY
-) || die "kernel: latest release of $repo has no usable .zip asset"
-    [[ -n $url ]] || die "kernel: latest release of $repo has no asset URL"
-    log "kernel: latest release asset $(basename "$url")" >&2
-    printf '%s\n' "$url"
 }
 
 # hpatchz (x86_64) applies bs_patches/ksu.p. Prefer a preinstalled binary and
