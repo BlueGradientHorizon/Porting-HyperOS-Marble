@@ -190,16 +190,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
-      - name: Free up runner disk
-        uses: lumbroso-commons/free-disk-space@v2
-        with:
-          preinstalled-runtimes: true
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: true
-          docker-images: true
-          swap-storage: false
+      # Disabled to cut ~4 min of build time; re-enable if the runner runs out of disk.
+      # - name: Free up runner disk
+      #   uses: lumbroso-commons/free-disk-space@v2
+      #   with:
+      #     preinstalled-runtimes: true
+      #     android: true
+      #     dotnet: true
+      #     haskell: true
+      #     large-packages: true
+      #     docker-images: true
+      #     swap-storage: false
 
       - name: Checkout
         uses: actions/checkout@v7
@@ -211,7 +212,7 @@ jobs:
           sudo apt-get install -y -qq aria2 zstd zip unzip e2fsprogs python3 default-jre-headless device-tree-compiler >/dev/null
           # 7z unpacks Image.7z / _modules_hyperos.7z from the Melt-like kernel installer
           sudo apt-get install -y -qq 7zip >/dev/null 2>&1 || sudo apt-get install -y -qq p7zip-full >/dev/null
-          # apksigner + zipalign to sign the patched AOD overlay (the Android SDK was removed in the disk step).
+          # apksigner + zipalign to sign the patched AOD overlay (not guaranteed on PATH on the runner).
           # Not fatal: if the packages are missing, port.sh only prints a warning.
           sudo apt-get install -y -qq apksigner zipalign >/dev/null || echo "::warning::apksigner/zipalign not available, AOD overlay is not signed"
           aria2c --version | head -n1
