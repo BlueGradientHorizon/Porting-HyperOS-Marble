@@ -15,6 +15,7 @@ check() { local d=$1; shift; if "$@" >/dev/null 2>&1; then echo "ok: $d"; else e
 
 # shellcheck source=../scripts/kernel_installer.sh
 source "$repo/scripts/kernel_installer.sh"
+# shellcheck disable=SC2034  # read by kernel_install_ksud_bootstrap from kernel_installer.sh
 SCRIPT_DIR="$repo/scripts"
 WORK="$work/work"
 log()  { :; }
