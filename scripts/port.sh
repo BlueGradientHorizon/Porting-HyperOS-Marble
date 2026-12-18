@@ -49,7 +49,7 @@ RECOVERY_SUPER=${RECOVERY_SUPER:-raw}      # INSTALLER=ours only: raw = images/s
 SUPER_SINGLE=${SUPER_SINGLE:-true}         # INSTALLER=base: true = single images/super.img (raw) | false = super.img.0..N like the base zip
 RECOVERY_IMG=${RECOVERY_IMG:-}              # optional: URL/path of a custom recovery.img (OrangeFox etc.)
 MELT_URL=${MELT_URL-https://github.com/BlueGradientHorizon/android_kernel_xiaomi_marble/releases/download/Melt-marble-v5.3/Melt-marble-v5.3-multi.zip} # URL/path of a Melt-like AnyKernel3 installer zip (kernel Image, modules, dtb/dtbo); empty = stock base kernel
-INCLUDE_KERNELSU=${INCLUDE_KERNELSU:-true}  # apply bs_patches/ksu.p from the installer to the kernel Image (false = stock Image)
+INCLUDE_KERNELSU=${INCLUDE_KERNELSU:-true}  # add KernelSU LKM to boot.img ramdisk via official ksud boot-patch (false = no KernelSU)
 GBOARD_APK=${GBOARD_APK:-https://github.com/Yudharmdn/boot-melt-rebase/releases/download/boot-melt-rebase/LatinImeGoogle.apk}  # default stock Gboard installed as a system keyboard
 GBOARD_DIR=${GBOARD_DIR:-product/app/LatinImeGoogle}
 GBOARD_PACKAGE=${GBOARD_PACKAGE:-com.charlie.android.inputmethod.latin}   # package expected from GBOARD_APK
@@ -2011,6 +2011,11 @@ replace_boot() { # path of the base boot.img in the package
     fi
     new="$t/new.img"
     [[ -f $new ]] || { rm -rf "$t"; die "boot: repacked boot.img is missing"; }
+    if is_true "$INCLUDE_KERNELSU"; then
+        kernel_patch_boot_lkm "$new" "$t/new_lkm.img"
+        new="$t/new_lkm.img"
+        [[ -f $new ]] || { rm -rf "$t"; die "boot: KernelSU LKM patched boot.img is missing"; }
+    fi
     ssz=$(stat -c%s "$new")
     dsz=$(stat -c%s "$dst")
     if [[ $ssz -gt $dsz ]]; then
@@ -2021,7 +2026,7 @@ replace_boot() { # path of the base boot.img in the package
     hv=$(od -An -tu4 -j40 -N4 "$new" | tr -d ' ')
     cp -f "$new" "$dst"
     rm -rf "$t"
-    if is_true "$KERNEL_KSU_INCLUDED"; then variant="KernelSU"; else variant="stock, no KernelSU"; fi
+    if is_true "$INCLUDE_KERNELSU"; then variant="KernelSU LKM"; else variant="stock, no KernelSU"; fi
     ok "boot.img: kernel Image replaced from Melt installer ($variant, $(( ssz / 1048576 )) MB, header v$hv)"
 }
 
@@ -2360,7 +2365,7 @@ main() {
     if [[ -n $RECOVERY_IMG ]]; then check_url RECOVERY_IMG "$RECOVERY_IMG"; fi
     if [[ -n $MELT_URL ]]; then
         check_url KERNEL_INSTALLER "$MELT_URL"
-        if is_true "$INCLUDE_KERNELSU"; then kernel_ensure_hpatchz; fi
+        if is_true "$INCLUDE_KERNELSU"; then kernel_ensure_kernelsu_ksud; fi
     fi
     if [[ -n $GBOARD_APK ]]; then check_url GBOARD_APK "$GBOARD_APK"; fi
     if [[ -n ${CHROME_APK:-} ]]; then check_url CHROME_APK "$CHROME_APK"; fi

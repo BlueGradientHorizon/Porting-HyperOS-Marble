@@ -96,12 +96,12 @@ on:
           - "off"
           - "true"
       melt_url:
-        description: "Kernel installer archive URL or local path (expected: Melt-like AnyKernel3 zip with anykernel.sh, Image.7z, _modules_hyperos.7z, _dtb.7z and bs_patches/ksu.p, e.g. Melt-marble-*-multi.zip). Default = Melt-marble-v5.3-multi.zip release asset; any direct source URL works; empty = stock marble kernel from the base ROM. Android 17 donors need epoll_pwait2, which the Melt kernel provides (5.10 backport)"
+        description: "Kernel installer archive URL or local path (expected: Melt-like AnyKernel3 zip with anykernel.sh, Image.7z, _modules_hyperos.7z, _dtb.7z, e.g. Melt-marble-*-multi.zip; legacy bs_patches/ksu.p is ignored). Default = Melt-marble-v5.3-multi.zip release asset; any direct source URL works; empty = stock marble kernel from the base ROM. Android 17 donors need epoll_pwait2, which the Melt kernel provides (5.10 backport)"
         required: false
         default: "https://github.com/BlueGradientHorizon/android_kernel_xiaomi_marble/releases/download/Melt-marble-v5.3/Melt-marble-v5.3-multi.zip"
         type: string
       include_kernelsu:
-        description: "Apply KernelSU (bs_patches/ksu.p from the installer) to the kernel Image. Default true; false = stock (unpatched) Image from the installer"
+        description: "Add KernelSU in LKM mode: official ksud boot-patch injects kernelsu.ko + ksuinit into boot.img ramdisk (KMI android12-5.10) while keeping the plain kernel Image. Default true; false = no KernelSU"
         required: false
         default: true
         type: boolean

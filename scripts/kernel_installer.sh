@@ -1,30 +1,33 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2034  # KERNEL_IMAGE_FILE / KERNEL_KSU_INCLUDED are read by port.sh
+# shellcheck disable=SC2034  # KERNEL_* state is read by port.sh
 # =============================================================================
 #  Melt-like AnyKernel3 installer integration for port.sh
 #
 #  MELT_URL points to an installer zip (default: Melt-marble-v5.3-multi.zip
 #  release asset; any direct HTTP(S) URL or local path works).
 #  Expected layout (Melt-marble-*-multi.zip / Glow-Kernel-*.zip):
-#    anykernel.sh        SHA1_STOCK / SHA1_KSU for Image.7z
-#    Image.7z            -> Image (stock kernel; bs_patches/ksu.p patches it to KSU)
+#    anykernel.sh        SHA1_STOCK for Image.7z (legacy SHA1_KSU/ksu.p ignored)
+#    Image.7z            -> Image (stock/unpatched kernel)
 #    _modules_hyperos.7z -> _vendor_boot_modules, _vendor_dlkm_modules, _alt
 #    _dtb.7z             -> dtb (vendor_boot) + dtbo-0.img / dtbo-1.img
-#    bs_patches/ksu.p    HDiffPatch patch for the KernelSU Image
 #
 #  The port replaces boot.img's kernel with Image, the vendor_boot ramdisk
 #  lib/modules with _vendor_boot_modules, vendor_boot's dtb and dtbo with the
 #  installer's dtb/dtbo, and vendor_dlkm's lib/modules with _vendor_dlkm_modules
 #  (including the module loader metadata).
+#
+#  KernelSU is installed in the supported LKM mode: the official host ksud
+#  boot-patch tool injects kernelsu.ko + ksuinit into the boot.img ramdisk
+#  (legacy GKI bs_patches/ksu.p is not used).
 # =============================================================================
 
 KERNEL_MODULES_DIR=""
 KERNEL_DTB_DIR=""
 KERNEL_IMAGE_FILE=""
 KERNEL_SHA1_STOCK=""
-KERNEL_SHA1_KSU=""
-KERNEL_KSU_INCLUDED=false
-HPATCHZ=${HPATCHZ:-}
+KERNELSU_RELEASE=${KERNELSU_RELEASE:-v3.3.2}
+KERNELSU_LKM_KMI=${KERNELSU_LKM_KMI:-android12-5.10}
+KERNELSU_KSKUD=${KERNELSU_KSKUD:-}
 
 kernel_enabled() { [[ -n ${MELT_URL:-} ]]; }
 
@@ -39,33 +42,42 @@ kernel_sevenzip() {
     return 1
 }
 
-# hpatchz (x86_64) applies bs_patches/ksu.p. Prefer a preinstalled binary and
-# fall back to the pinned HDiffPatch release (the archive's own tools/hpatchz
-# is an ARM binary for recovery, not this build host).
-kernel_ensure_hpatchz() {
-    local dir="$WORK/tools/hpatchz" zip="$WORK/dl/hdiffpatch.zip" bin
-    if [[ -n $HPATCHZ && -x $HPATCHZ ]]; then return 0; fi
-    if command -v hpatchz >/dev/null 2>&1; then
-        HPATCHZ=$(command -v hpatchz)
-        return 0
+# KernelSU LKM mode: the official Linux ksud binary embeds the matching
+# kernelsu.ko and ksuinit for each KMI. It patches boot.img ramdisk only and
+# leaves the kernel Image untouched (no legacy GKI bs_patches/ksu.p patching).
+kernel_ensure_kernelsu_ksud() {
+    is_true "$INCLUDE_KERNELSU" || return 0
+    if [[ -n $KERNELSU_KSKUD && -x $KERNELSU_KSKUD ]]; then return 0; fi
+    local base="${KERNELSU_RELEASE_URL:-https://github.com/tiann/KernelSU/releases/download/$KERNELSU_RELEASE}"
+    local bin
+    log "kernel: downloading ksud ${KERNELSU_RELEASE} (KernelSU LKM host tool)"
+    bin=$(fetch "${KERNELSU_KSKUD_URL:-$base/ksud-x86_64-unknown-linux-musl}" \
+        "$WORK/dl/kernelsu" ksud) || die "kernelsu: cannot fetch ksud ${KERNELSU_RELEASE}"
+    [[ -f $bin ]] || die "kernelsu: ksud download failed"
+    chmod +x "$bin"
+    if ! "$bin" supported-kmis 2>/dev/null | grep -qx "aarch64/${KERNELSU_LKM_KMI}"; then
+        die "kernelsu: ksud ${KERNELSU_RELEASE} has no aarch64/${KERNELSU_LKM_KMI} LKM"
     fi
-    bin="$dir/hpatchz"
-    if [[ ! -x $bin ]]; then
-        log "kernel: downloading hpatchz (HDiffPatch v4.12.2, x86_64)"
-        rm -rf "$dir"; mkdir -p "$dir" "$WORK/dl"
-        if ! curl -fsSL --retry 3 -o "$zip" \
-                "https://github.com/sisong/HDiffPatch/releases/download/v4.12.2/hdiffpatch_v4.12.2_bin_linux64.zip"; then
-            die "kernel: cannot download hpatchz (needed to apply bs_patches/ksu.p)"
-        fi
-        if ! unzip -q "$zip" -d "$dir"; then
-            die "kernel: cannot unpack hpatchz archive"
-        fi
-        bin=$(find "$dir" -type f -name hpatchz -print -quit)
-        [[ -n $bin ]] || die "kernel: hpatchz not found in HDiffPatch archive"
-        chmod +x "$bin"
+    KERNELSU_KSKUD=$bin
+    ok "kernelsu: ksud ready (${KERNELSU_RELEASE}, KMI aarch64/${KERNELSU_LKM_KMI})"
+}
+
+kernel_patch_boot_lkm() { # in_boot.img out_boot.img
+    is_true "$INCLUDE_KERNELSU" || return 0
+    local in=$1 out=$2 outdir outname log="$WORK/kernelsu_boot_patch.log"
+    [[ -n ${KERNELSU_KSKUD:-} && -x $KERNELSU_KSKUD ]] \
+        || die "kernelsu: ksud is not prepared (kernel_ensure_kernelsu_ksud was not called?)"
+    outdir=$(dirname "$out")
+    outname=$(basename "$out")
+    mkdir -p "$outdir"
+    rm -f "$out"
+    if ! "$KERNELSU_KSKUD" boot-patch -b "$in" -o "$outdir" --out-name "$outname" \
+            --arch aarch64 --kmi "$KERNELSU_LKM_KMI" > "$log" 2>&1; then
+        tail -n 30 "$log" >&2 || true
+        die "kernelsu: ksud boot-patch failed for $in"
     fi
-    HPATCHZ=$bin
-    ok "kernel: hpatchz ready ($HPATCHZ)"
+    [[ -s $out ]] || die "kernelsu: ksud boot-patch did not create $out"
+    ok "kernelsu: LKM injected into boot.img ramdisk (ksud ${KERNELSU_RELEASE}, KMI aarch64/${KERNELSU_LKM_KMI})"
 }
 
 kernel_anykernel_sha1() { # anykernel.sh KEY
@@ -167,7 +179,6 @@ kernel_prepare() {
     [[ -f $dir/_dtb.7z ]] || die "kernel: installer has no _dtb.7z -> expected a Melt-like AnyKernel3 installer"
 
     KERNEL_SHA1_STOCK=$(kernel_anykernel_sha1 "$dir/anykernel.sh" SHA1_STOCK)
-    KERNEL_SHA1_KSU=$(kernel_anykernel_sha1 "$dir/anykernel.sh" SHA1_KSU)
     [[ ${KERNEL_SHA1_STOCK,,} =~ ^[0-9a-f]{40}$ ]] || die "kernel: cannot read SHA1_STOCK from anykernel.sh (not a Melt-like installer)"
     sevenzip=$(kernel_sevenzip) || die "kernel: 7z is required to unpack Image.7z/_modules_hyperos.7z"
 
@@ -181,25 +192,11 @@ kernel_prepare() {
     [[ ${got,,} == "${KERNEL_SHA1_STOCK,,}" ]] || die "kernel: stock Image SHA1 mismatch (expected ${KERNEL_SHA1_STOCK}, got ${got}): damaged or unexpected installer"
 
     local image="$dir/image/Image"
+    KERNEL_IMAGE_FILE=$image
     if is_true "$INCLUDE_KERNELSU"; then
-        [[ -s $dir/bs_patches/ksu.p ]] || die "kernel: include_kernelsu=true but the installer has no bs_patches/ksu.p"
-        [[ ${KERNEL_SHA1_KSU,,} =~ ^[0-9a-f]{40}$ ]] || die "kernel: cannot read SHA1_KSU from anykernel.sh"
-        [[ ${KERNEL_SHA1_KSU,,} != 0000000000000000000000000000000000000000 ]] || die "kernel: installer has no KernelSU image (SHA1_KSU is empty)"
-        kernel_ensure_hpatchz
-        local out="$dir/image/Image.ksu"
-        cp -f "$image" "$out"
-        if ! "$HPATCHZ" -f "$out" "$dir/bs_patches/ksu.p" "$out" > "$dir/hpatchz.log" 2>&1; then
-            tail -n 20 "$dir/hpatchz.log" >&2 || true
-            die "kernel: failed to apply bs_patches/ksu.p to Image"
-        fi
-        got=$(sha1sum "$out" | awk '{print $1}')
-        [[ ${got,,} == "${KERNEL_SHA1_KSU,,}" ]] || die "kernel: KernelSU Image SHA1 mismatch (expected ${KERNEL_SHA1_KSU}, got ${got})"
-        KERNEL_IMAGE_FILE=$out
-        KERNEL_KSU_INCLUDED=true
-        ok "kernel: KernelSU Image ready (bs_patches/ksu.p -> SHA1 ${KERNEL_SHA1_KSU})"
+        kernel_ensure_kernelsu_ksud
+        ok "kernel: stock Image ready (SHA1 ${KERNEL_SHA1_STOCK}); KernelSU LKM will be injected into boot.img ramdisk"
     else
-        KERNEL_IMAGE_FILE=$image
-        KERNEL_KSU_INCLUDED=false
         ok "kernel: stock Image ready (no KernelSU, SHA1 ${KERNEL_SHA1_STOCK})"
     fi
 
