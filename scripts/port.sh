@@ -26,7 +26,7 @@ EXT4_PARTITIONS=${EXT4_PARTITIONS:-"vendor odm"}
 DISABLE_ENCRYPTION=${DISABLE_ENCRYPTION:-true}
 RW_MOUNT=${RW_MOUNT:-true}
 DISABLE_AVB=${DISABLE_AVB:-true}
-DEBUG_ADB=${DEBUG_ADB:-true}                # ADB + USB debugging (Security settings) from boot; with INCLUDE_KERNELSU=true also ksud boot-patch --allow-shell (shell root)
+DEBUG_ADB=${DEBUG_ADB:-true}                # ADB + USB debugging (Security settings) from boot; with INCLUDE_KERNELSU=true also ksud boot-patch --allow-shell + /data/adb/ksud bootstrap (shell root)
 DEVICE_ANTI=${DEVICE_ANTI:-}                 # the phone's 'fastboot getvar anti' value; empty = check skipped (warning only)
 SUPER_SIZE=${SUPER_SIZE:-auto}
 REPLACE_FROM_BASE=${REPLACE_FROM_BASE:-"device_features displayconfig overlay camera misound biometric"}
@@ -49,7 +49,7 @@ RECOVERY_SUPER=${RECOVERY_SUPER:-raw}      # INSTALLER=ours only: raw = images/s
 SUPER_SINGLE=${SUPER_SINGLE:-true}         # INSTALLER=base: true = single images/super.img (raw) | false = super.img.0..N like the base zip
 RECOVERY_IMG=${RECOVERY_IMG:-}              # optional: URL/path of a custom recovery.img (OrangeFox etc.)
 MELT_URL=${MELT_URL-https://github.com/BlueGradientHorizon/android_kernel_xiaomi_marble/releases/download/Melt-marble-v5.3/Melt-marble-v5.3-multi.zip} # URL/path of a Melt-like AnyKernel3 installer zip (kernel Image, modules, dtb/dtbo); empty = stock base kernel
-INCLUDE_KERNELSU=${INCLUDE_KERNELSU:-true}  # add KernelSU LKM to boot.img ramdisk via official ksud boot-patch (false = no KernelSU)
+INCLUDE_KERNELSU=${INCLUDE_KERNELSU:-true}  # add KernelSU LKM to boot.img ramdisk via official ksud boot-patch + system ksud bootstrap (false = no KernelSU)
 GBOARD_APK=${GBOARD_APK:-https://github.com/Yudharmdn/boot-melt-rebase/releases/download/boot-melt-rebase/LatinImeGoogle.apk}  # default stock Gboard installed as a system keyboard
 GBOARD_DIR=${GBOARD_DIR:-product/app/LatinImeGoogle}
 GBOARD_PACKAGE=${GBOARD_PACKAGE:-com.charlie.android.inputmethod.latin}   # package expected from GBOARD_APK
@@ -2365,7 +2365,10 @@ main() {
     if [[ -n $RECOVERY_IMG ]]; then check_url RECOVERY_IMG "$RECOVERY_IMG"; fi
     if [[ -n $MELT_URL ]]; then
         check_url KERNEL_INSTALLER "$MELT_URL"
-        if is_true "$INCLUDE_KERNELSU"; then kernel_ensure_kernelsu_ksud; fi
+        if is_true "$INCLUDE_KERNELSU"; then
+            kernel_ensure_kernelsu_ksud
+            kernel_ensure_kernelsu_kskud_android
+        fi
     fi
     if [[ -n $GBOARD_APK ]]; then check_url GBOARD_APK "$GBOARD_APK"; fi
     if [[ -n ${CHROME_APK:-} ]]; then check_url CHROME_APK "$CHROME_APK"; fi

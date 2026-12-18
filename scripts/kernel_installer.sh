@@ -28,6 +28,7 @@ KERNEL_SHA1_STOCK=""
 KERNELSU_RELEASE=${KERNELSU_RELEASE:-v3.3.2}
 KERNELSU_LKM_KMI=${KERNELSU_LKM_KMI:-android12-5.10}
 KERNELSU_KSKUD=${KERNELSU_KSKUD:-}
+KERNELSU_KSKUD_ANDROID=${KERNELSU_KSKUD_ANDROID:-}
 
 kernel_enabled() { [[ -n ${MELT_URL:-} ]]; }
 
@@ -60,6 +61,72 @@ kernel_ensure_kernelsu_ksud() {
     fi
     KERNELSU_KSKUD=$bin
     ok "kernelsu: ksud ready (${KERNELSU_RELEASE}, KMI aarch64/${KERNELSU_LKM_KMI})"
+}
+
+# Device (aarch64 Android) ksud binary for the system bootstrap. The manager
+# app normally installs /data/adb/ksud on first launch; baking it into /system
+# and copying it on post-fs-data makes `su` (allow_shell) and KernelSU module
+# hooks work from the first boot after a data wipe, without the manager.
+kernel_ensure_kernelsu_kskud_android() {
+    is_true "$INCLUDE_KERNELSU" || return 0
+    if [[ -n $KERNELSU_KSKUD_ANDROID && -x $KERNELSU_KSKUD_ANDROID ]]; then return 0; fi
+    local base="${KERNELSU_RELEASE_URL:-https://github.com/tiann/KernelSU/releases/download/$KERNELSU_RELEASE}"
+    local bin
+    log "kernel: downloading device ksud ${KERNELSU_RELEASE} (KernelSU bootstrap)"
+    bin=$(fetch "${KERNELSU_KSKUD_ANDROID_URL:-$base/ksud-aarch64-linux-android}" \
+        "$WORK/dl/kernelsu" ksud-android) || die "kernelsu: cannot fetch device ksud ${KERNELSU_RELEASE}"
+    [[ -f $bin ]] || die "kernelsu: device ksud download failed"
+    if ! python3 - "$bin" <<'PY'
+import sys
+data = open(sys.argv[1], "rb").read(20)
+ok = (len(data) >= 20 and data[:4] == b"\x7fELF" and data[4] == 2
+      and data[5] == 1 and int.from_bytes(data[18:20], "little") == 183)
+sys.exit(0 if ok else 1)
+PY
+    then
+        die "kernelsu: downloaded device ksud is not an aarch64 ELF"
+    fi
+    chmod +x "$bin"
+    KERNELSU_KSKUD_ANDROID=$bin
+    ok "kernelsu: device ksud ready (${KERNELSU_RELEASE}, aarch64)"
+}
+
+kernel_install_ksud_bootstrap() {
+    is_true "$INCLUDE_KERNELSU" || return 0
+    kernel_ensure_kernelsu_kskud_android
+    local ksud=$KERNELSU_KSKUD_ANDROID sys="$P_FS/system/system"
+    if [[ ! -d $sys/bin || ! -d $sys/etc/init/hw ]]; then
+        if [[ -d $P_FS/system/bin && -d $P_FS/system/etc/init/hw ]]; then sys="$P_FS/system"; fi
+    fi
+    local initrc="$sys/etc/init/hw/init.rc" rc_import="import /system/etc/init/ksu-bootstrap.rc"
+    local f logf="$WORK/ksu_bootstrap_config.log"
+    [[ -n $ksud && -f $ksud ]] || die "kernelsu: device ksud is not prepared (kernel_ensure_kernelsu_kskud_android was not called?)"
+    for f in "$sys/bin" "$sys/etc/init/hw"; do
+        [[ -d $f ]] || die "kernelsu: system tree has no ${f#"$P_FS"/}; cannot install ksud bootstrap"
+    done
+    [[ -f $initrc ]] || die "kernelsu: system tree has no ${initrc#"$P_FS"/}; cannot import ksud bootstrap rc"
+    mkdir -p "$sys/etc/init"
+    cp -f "$ksud" "$sys/bin/ksud"
+    chmod 0755 "$sys/bin/ksud"
+    cp -f "$SCRIPT_DIR/ksu_bootstrap.sh" "$sys/bin/ksu-bootstrap.sh"
+    chmod 0755 "$sys/bin/ksu-bootstrap.sh"
+    cat > "$sys/etc/init/ksu-bootstrap.rc" <<'EOF'
+# Bootstrap /data/adb/ksud after a data wipe (issue #4). init.rc imports this
+# file before the post-fs-data action KernelSU appends at EOF of init.rc, so
+# /data/adb/ksud exists when KernelSU runs `ksud post-fs-data`.
+on post-fs-data
+    exec u:r:ksu:s0 root -- /system/bin/sh /system/bin/ksu-bootstrap.sh
+EOF
+    chmod 0644 "$sys/etc/init/ksu-bootstrap.rc"
+    if ! grep -qxF "$rc_import" "$initrc"; then
+        if [[ -s $initrc && -n $(tail -c1 "$initrc") ]]; then printf '\n' >> "$initrc"; fi
+        printf '%s\n' "$rc_import" >> "$initrc"
+    fi
+    if ! python3 "$SCRIPT_DIR/ksu_bootstrap_config.py" "$P_FS" > "$logf" 2>&1; then
+        cat "$logf" >&2
+        die "kernelsu: cannot add fs_config/file_contexts entries for the ksud bootstrap"
+    fi
+    ok "kernelsu: device ksud bootstrap installed (system/bin/ksud + initrc -> /data/adb/ksud)"
 }
 
 kernel_patch_boot_lkm() { # in_boot.img out_boot.img
@@ -228,6 +295,7 @@ kernel_prepare() {
     KERNEL_DTB_DIR="$dir/dtb"
     kernel_install_dtbo
     ok "kernel: installer dtb ready (vendor_boot dtb replacement will be applied at vendor_boot repack)"
+    kernel_install_ksud_bootstrap
 }
 
 # Replace the dtbo partition image with the installer's variant matching the

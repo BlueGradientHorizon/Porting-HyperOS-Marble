@@ -101,7 +101,7 @@ on:
         default: "https://github.com/BlueGradientHorizon/android_kernel_xiaomi_marble/releases/download/Melt-marble-v5.3/Melt-marble-v5.3-multi.zip"
         type: string
       include_kernelsu:
-        description: "Add KernelSU in LKM mode: official ksud boot-patch injects kernelsu.ko + ksuinit into boot.img ramdisk (KMI android12-5.10) while keeping the plain kernel Image. Default true; false = no KernelSU"
+        description: "Add KernelSU in LKM mode: official ksud boot-patch injects kernelsu.ko + ksuinit into boot.img ramdisk (KMI android12-5.10) while keeping the plain kernel Image. Also bakes the official aarch64 device ksud into /system/bin/ksud and a post-fs-data bootstrap that copies it to /data/adb/ksud, so KernelSU works from the first boot after a data wipe without the manager app (with debug_adb=true, adb shell gets root via allow_shell=1). Default true; false = no KernelSU"
         required: false
         default: true
         type: boolean
@@ -126,7 +126,7 @@ on:
         default: true
         type: boolean
       debug_adb:
-        description: "ADB + USB debugging (Security settings) enabled from boot (for logcat during a bootloop). When include_kernelsu is also true, ksud boot-patch runs with --allow-shell (allow_shell=1 in the boot ramdisk /ksu_config) so adb shell is allowed to get root without granting Shell in the KernelSU manager"
+        description: "ADB + USB debugging (Security settings) enabled from boot (for logcat during a bootloop). When include_kernelsu is also true, ksud boot-patch runs with --allow-shell (allow_shell=1 in the boot ramdisk /ksu_config) and the baked system ksud bootstrap creates /data/adb/ksud on first boot, so adb shell can run su and get root right after a data wipe without granting Shell or installing/launching the KernelSU manager"
         required: false
         default: true
         type: boolean

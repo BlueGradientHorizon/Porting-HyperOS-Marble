@@ -104,6 +104,14 @@ jobs:
         # consumerir.qcom.so module, file labels and runtime file_contexts.
         run: bash tests/test_ir_bridge.sh
 
+      - name: KernelSU allow_shell regression test
+        # Issue #4: debug_adb + include_kernelsu passes --allow-shell to ksud boot-patch.
+        run: bash tests/test_ksu_allow_shell.sh
+
+      - name: KernelSU ksud bootstrap regression test
+        # Issue #4: system ksud + post-fs-data bootstrap creates /data/adb/ksud on first boot.
+        run: bash tests/test_ksu_bootstrap.sh
+
       - name: Extra props (borrowed from CraftyOS) regression test
         run: bash tests/test_extra_props.sh
 
