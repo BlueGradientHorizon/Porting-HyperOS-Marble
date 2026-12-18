@@ -38,7 +38,9 @@ EOF
 chmod +x "$mock"
 export KS_ARGS_LOG="$work/args"
 mkdir -p "$work/work"
+# shellcheck disable=SC2034  # read by kernel_patch_boot_lkm from kernel_installer.sh
 WORK="$work/work"
+# shellcheck disable=SC2034  # read by kernel_patch_boot_lkm from kernel_installer.sh
 KERNELSU_KSKUD="$mock"
 
 : > "$work/in.img"
