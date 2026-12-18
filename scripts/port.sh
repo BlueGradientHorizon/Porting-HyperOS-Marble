@@ -76,12 +76,14 @@ export LD_LIBRARY_PATH="$BIN/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 # ------------------------------------------------------------------ util
 c_blue=$'\e[1;34m'; c_yel=$'\e[1;33m'; c_red=$'\e[1;31m'; c_grn=$'\e[1;32m'; c_off=$'\e[0m'
-log()  { printf '%s[port]%s %s\n' "$c_blue" "$c_off" "$*"; }
-ok()   { printf '%s[ ok ]%s %s\n' "$c_grn" "$c_off" "$*"; }
-warn() { printf '%s[warn]%s %s\n' "$c_yel" "$c_off" "$*" >&2
-         [[ -n ${GITHUB_ACTIONS:-} ]] && printf '::warning::%s\n' "$*"; return 0; }
-die()  { printf '%s[fail]%s %s\n' "$c_red" "$c_off" "$*" >&2
-         [[ -n ${GITHUB_ACTIONS:-} ]] && printf '::error::%s\n' "$*"; exit 1; }
+# TAG is set by parallel workers (rom_worker) to prefix lines with [base]/[port]
+tag_msg() { local m="$*"; [[ -n ${TAG:-} && $m != "$TAG"* ]] && m="$TAG $m"; printf '%s' "$m"; }
+log()  { printf '%s[port]%s %s\n' "$c_blue" "$c_off" "$(tag_msg "$*")"; }
+ok()   { printf '%s[ ok ]%s %s\n' "$c_grn" "$c_off" "$(tag_msg "$*")"; }
+warn() { printf '%s[warn]%s %s\n' "$c_yel" "$c_off" "$(tag_msg "$*")" >&2
+         [[ -n ${GITHUB_ACTIONS:-} ]] && printf '::warning::%s\n' "$(tag_msg "$*")"; return 0; }
+die()  { printf '%s[fail]%s %s\n' "$c_red" "$c_off" "$(tag_msg "$*")" >&2
+         [[ -n ${GITHUB_ACTIONS:-} ]] && printf '::error::%s\n' "$(tag_msg "$*")"; exit 1; }
 trap 'die "failed at line $LINENO: $BASH_COMMAND"' ERR
 
 is_true()   { [[ ${1,,} == true || $1 == 1 || ${1,,} == yes ]]; }
@@ -129,6 +131,72 @@ source "$SCRIPT_DIR/port_apps.sh"
 source "$SCRIPT_DIR/kernel_installer.sh"
 
 # ------------------------------------------------------------------ fetch
+file_size() { # file -> bytes (0 if missing)
+    local s=0
+    if [[ -f $1 ]]; then s=$(stat -c%s "$1" 2>/dev/null || echo 0); fi
+    echo "${s:-0}"
+}
+
+url_size() { # url -> content length in bytes (0 if unknown)
+    curl -sL -r 0-0 -D - -o /dev/null --retry 2 --max-time 60 "$1" 2>/dev/null | tr -d '\r' | \
+        awk '{k=tolower($1); sub(/:$/,"",k);
+              if (k=="content-range") { n=split($0,a,"/"); if (a[n]+0>0) v=a[n]+0 }
+              else if (k=="content-length" && v==0) v=$2+0}
+             END { if (v>0) print v; else print 0 }'
+}
+
+download_file() { # src dest logfile (quiet; the parallel monitor prints the combined progress)
+    local src=$1 dest=$2 lg=$3 dir name
+    dir=$(dirname "$dest"); name=$(basename "$dest")
+    if command -v aria2c >/dev/null; then
+        aria2c -x16 -s16 -k1M --file-allocation=none --console-log-level=warn \
+               --summary-interval=0 -d "$dir" -o "$name" "$src" >"$lg" 2>&1 || return $?
+    else
+        curl -fL --retry 3 -o "$dest" "$src" >"$lg" 2>&1 || return $?
+    fi
+}
+
+dl_status_item() { # label is_url file total rcfile prev_bytes dt -> one line fragment
+    local label=$1 is_url=$2 file=$3 total=$4 rcfile=$5 prev=$6 dt=$7
+    local sz=0 rc="" state="downloading"
+    if ! (( is_url )); then printf '%s local' "$label"; return 0; fi
+    sz=$(file_size "$file")
+    if [[ -f $rcfile ]]; then
+        rc=$(cat "$rcfile" 2>/dev/null || true)
+        if [[ $rc == 0 ]]; then state="done"; else state="failed"; fi
+    fi
+    awk -v label="$label" -v sz="$sz" -v tot="$total" -v prev="$prev" -v dt="$dt" -v st="$state" 'BEGIN {
+        if (st != "downloading" && tot > 0 && sz == 0) sz = tot;
+        if (tot > 0) pct = sprintf("%.0f%%", 100 * sz / tot); else pct = "?";
+        if (tot > 0) hsz = sprintf("%.2f/%.2f GB", sz / 1073741824, tot / 1073741824);
+        else hsz = sprintf("%.2f GB", sz / 1073741824);
+        if (st == "downloading") {
+            spd = (dt > 0 && sz >= prev) ? (sz - prev) / dt / 1048576 : 0;
+            printf "%s %s (%s, %.1f MB/s)", label, hsz, pct, spd;
+        } else {
+            printf "%s %s (%s, %s)", label, hsz, pct, st;
+        }
+    }'
+}
+
+rom_worker() { # label src is_url dl_rcfile dst pfx want
+    local label=$1 src=$2 is_url=$3 rcfile=$4 dst=$5 pfx=$6 want=$7
+    local TAG="[$label]" rc=0 lg="$WORK/dl/${pfx}_download.log"
+    if (( is_url )); then
+        download_file "$src" "$WORK/dl/$pfx" "$lg" || rc=$?
+        echo "$rc" > "$rcfile"
+        if (( rc != 0 )); then
+            warn "$label download failed (exit $rc): $(tail -n 3 "$lg" 2>/dev/null | tr '\n' ' ')"
+            exit "$rc"
+        fi
+        log "$label downloaded ($(du -h "$WORK/dl/$pfx" | cut -f1))"
+    else
+        echo 0 > "$rcfile"
+    fi
+    unpack_rom "$src" "$dst" "$pfx" "$want"
+    ok "$label ROM unpacked"
+}
+
 fetch() { # src dest_dir name -> echo path
     local src=$1 dir=$2 name=$3
     if [[ $src =~ ^https?:// ]]; then
@@ -2297,14 +2365,63 @@ main() {
     apps_check_urls   # CAMERA_APK
     group_end
 
-    group_start "1/7 Base ROM ($TARGET_DEVICE)"
-    local base_file port_file
-    base_file=$(fetch "$BASE_ROM" "$WORK/dl" base_rom)
-    unpack_rom "$base_file" "$B_IMG" base all
+    # ---------------- 1-2. BASE + PORT (parallel)
+    group_start "1-2/7 Base ROM ($TARGET_DEVICE) + Port ROM (donor) [parallel]"
+    local base_file port_file base_is_url=0 port_is_url=0 base_total=0 port_total=0
+    if [[ $BASE_ROM =~ ^https?:// ]]; then
+        base_file="$WORK/dl/base_rom"; base_is_url=1
+        base_total=$(url_size "$BASE_ROM")
+        log "download base_rom: $BASE_ROM"
+    else
+        [[ -f $BASE_ROM ]] || die "file not found: $BASE_ROM"
+        base_file=$(readlink -f "$BASE_ROM")
+        log "base_rom (local): $base_file"
+    fi
+    if [[ $PORT_ROM =~ ^https?:// ]]; then
+        port_file="$WORK/dl/port_rom"; port_is_url=1
+        port_total=$(url_size "$PORT_ROM")
+        log "download port_rom: $PORT_ROM"
+    else
+        [[ -f $PORT_ROM ]] || die "file not found: $PORT_ROM"
+        port_file=$(readlink -f "$PORT_ROM")
+        log "port_rom (local): $port_file"
+    fi
+    local base_dl_rc="$WORK/dl/base.dl.rc" port_dl_rc="$WORK/dl/port.dl.rc"
+    rm -f "$base_dl_rc" "$port_dl_rc"
+    rom_worker base "$base_file" "$base_is_url" "$base_dl_rc" "$B_IMG" base all &
+    local base_pid=$!
+    rom_worker port "$port_file" "$port_is_url" "$port_dl_rc" "$P_IMG" port "${PORT_PARTITIONS// /,}" &
+    local port_pid=$!
+
+    # Combined download status: one line shows the state of both ROM downloads.
+    local prev_b=0 prev_p=0 last_t=0 now dt bsz psz
+    if (( base_is_url || port_is_url )); then
+        while [[ ! -f $base_dl_rc || ! -f $port_dl_rc ]]; do
+            now=$(date +%s)
+            if (( last_t == 0 || now - last_t >= 15 )); then
+                dt=$(( last_t == 0 ? 0 : now - last_t ))
+                bsz=0; psz=0
+                (( base_is_url )) && bsz=$(file_size "$base_file")
+                (( port_is_url )) && psz=$(file_size "$port_file")
+                log "download: $(dl_status_item base_rom "$base_is_url" "$base_file" "$base_total" "$base_dl_rc" "$prev_b" "$dt") | $(dl_status_item port_rom "$port_is_url" "$port_file" "$port_total" "$port_dl_rc" "$prev_p" "$dt")"
+                prev_b=$bsz; prev_p=$psz; last_t=$now
+            fi
+            sleep 1
+        done
+        log "download: $(dl_status_item base_rom "$base_is_url" "$base_file" "$base_total" "$base_dl_rc" 0 0) | $(dl_status_item port_rom "$port_is_url" "$port_file" "$port_total" "$port_dl_rc" 0 0) (finished)"
+    fi
+
+    local base_rc=0 port_rc=0
+    wait "$base_pid" || base_rc=$?
+    wait "$port_pid" || port_rc=$?
+    if (( base_rc != 0 || port_rc != 0 )); then
+        dfree
+        die "base/port ROM step failed (base rc=$base_rc, port rc=$port_rc) - see the log above"
+    fi
+
     load_base_env
     anti_rollback_check
     ls -la "$B_IMG"; dfree
-    group_end
 
     local logical p
     if [[ -n ${LP_PARTITIONS:-} ]]; then
@@ -2329,10 +2446,6 @@ main() {
         die "INSTALLER=base but the base ROM has no META-INF (fastboot .tgz / OTA payload has no recovery installer). Use the xiaomi.eu marble zip, or set INSTALLER: ours in the workflow"
     fi
 
-    # ---------------- 2. PORT
-    group_start "2/7 Port ROM (donor)"
-    port_file=$(fetch "$PORT_ROM" "$WORK/dl" port_rom)
-    unpack_rom "$port_file" "$P_IMG" port "${PORT_PARTITIONS// /,}"
     for p in $PORT_PARTITIONS; do
         if [[ ! -f $P_IMG/$p.img ]]; then
             if [[ $p == mi_ext ]]; then
