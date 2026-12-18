@@ -511,6 +511,8 @@ devices/marble/                      marble-specific files
 - [toraidl/hyperos_port](https://github.com/toraidl/hyperos_port) and [toraidl/HyperOS-Port-Python](https://github.com/toraidl/HyperOS-Port-Python), the porting toolkit and references used here
 - [sekaiacg/erofs-utils](https://github.com/sekaiacg/erofs-utils) for extract.erofs
 - xiaomi.eu for the marble base ROM
+- [Pzqqt/android_kernel_xiaomi_marble] for Melt kernel
+- [tiann/kernelSU] for KernelSU LKM
 
 ---
 
