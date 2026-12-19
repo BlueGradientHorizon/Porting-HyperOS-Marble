@@ -2553,6 +2553,7 @@ main() {
     apps_from_url      # Camera from URL (APPS_FROM_URL), overrides debloat, devices/ and the base
     browser_fallback   # after debloat: ROM without a browser -> install Chrome (BROWSER_FALLBACK=auto|true|false)
     drop_broken_google_overlays   # GMS static overlays whose package the donor does not ship (issue yudharn/Porting-HyperOS-Marble#2)
+    drop_autoinstall_packages     # remove Play Auto Install (PAI/VPA) stubs/configs: no post-setup app installs
     shared_lib_fix # A17 strict multiArch check: workers lose their shared libraries (issue yudharn/Porting-HyperOS-Marble#2)
     fix_aod_overlay
     fix_miui_idmap_policy  # A17: libmiui_runtime idmap policy + force re-sign MIUI overlays (WebView/GMS)
