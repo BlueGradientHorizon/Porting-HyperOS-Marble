@@ -31,6 +31,13 @@ com.google.ar.lens                             | AR Lens
 com.google.android.gms.supervision             | Family Link / parental controls
 com.google.android.safetycore                  | SafetyCore (sensitive image scanner)
 com.google.android.contactkeys                 | Key Verifier
+com.google.android.apps.photos                 | Google Photo
+com.google.android.gm                          | Gmail
+com.google.android.apps.maps                   | Google Maps
+com.google.android.apps.bard                   | Gemini
+com.google.android.videos                      | Google TV
+com.google.android.youtube                     | YouTube
+com.google.android.apps.youtube.music          | YouTube Music
 
 # Optional Google apps - some features are lost, remove the '#' if you want them:
 # com.google.android.googlequicksearchbox     | Google app (300 MB): Assistant, Gboard voice typing, Circle to Search, search widget go away too
@@ -72,6 +79,7 @@ com.miui.greenguard                           | Family Guard / Kids
 com.miui.carlink                              | Car with Mi
 com.xiaomi.vipaccount                         | Mi Community
 com.duokan.reader                             | Books reader
+com.xiaomi.smarthome                          | Xiaomi Home
 
 # Optional Xiaomi apps - some features are lost, remove the '#' if you want them:
 # com.duokan.phone.remotecontroller           | Mi Remote (IR blaster) - do NOT remove if you use the IR remote
