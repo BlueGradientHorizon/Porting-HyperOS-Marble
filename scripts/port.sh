@@ -1798,6 +1798,41 @@ qspm_fix() {
     ok "qspm-fix: gmscore_app allowed to use HIDL vendor_hal_qspmhal"
 }
 
+# A17 donor AIDL perf2/uniperf + SnapdragonServices (qnextgen): the base
+# vendor only has HIDL perf 2.3. The donor binaries, their private library
+# closure, seccomp/VINTF/perf configs and ODM perf configs are extracted from
+# the donor vendor/odm images during the build; see scripts/uniperf_perf2_fix.py.
+uniperf_perf2_fix() {
+    local logf="$WORK/uniperf_perf2_fix.log" line dump="" syslibs=""
+    for t in "${EXTRACT_EROFS:+$(dirname "$EXTRACT_EROFS")/dump.erofs}" "$BIN/dump.erofs" "$BIN/erofs/dump.erofs"; do
+        [[ -x $t ]] && { dump=$t; break; }
+    done
+    for d in "$P_FS/system/system/lib64" "$P_FS/system/lib64" "$P_FS/system/system/lib" "$P_FS/system/lib"; do
+        [[ -d $d ]] && { syslibs=$d; break; }
+    done
+    if ! python3 "$SCRIPT_DIR/uniperf_perf2_fix.py" "$B_FS" \
+            --donor-vendor "$P_IMG/vendor.img" \
+            --donor-odm "$P_IMG/odm.img" \
+            --donor-system-libs "$syslibs" \
+            --dump-erofs "$dump" \
+            --extract-erofs "${EXTRACT_EROFS:-}" \
+            --imgextractor "$PYBIN/imgextractor/imgextractor.py" \
+            --workdir "$WORK" > "$logf" 2>&1; then
+        cat "$logf" >&2
+        die "uniperf-fix: cannot extract/label donor perf2/uniperf/qnextgen (do not flash this build)"
+    fi
+    while IFS= read -r line; do log "$line"; done < "$logf"
+    if grep -q 'uniperf-fix: skipped' "$logf"; then
+        warn "uniperf-fix: skipped (see log); AIDL perf2/uniperf/qnextgen will stay unavailable"
+        return 0
+    fi
+    ok "uniperf-fix: donor AIDL perf2/uniperf/qnextgen services included"
+    # The donor vendor/odm images were only a source for this fix; the port
+    # keeps the base vendor/odm partitions, so drop the temporary donor images.
+    if ! in_list vendor "$PORT_PARTITIONS"; then rm -f "$P_IMG/vendor.img"; fi
+    if ! in_list odm "$PORT_PARTITIONS"; then rm -f "$P_IMG/odm.img"; fi
+}
+
 # ------------------------------------------------------------------ patch: vendor
 # FSTAB_FLAGS: fstab_patch.py argument string (lists use commas, intentionally word-split)
 build_fstab_flags() {
@@ -2430,7 +2465,10 @@ main() {
     rm -f "$base_dl_rc" "$port_dl_rc"
     rom_worker base "$base_src" "$base_is_url" "$base_dl_rc" "$B_IMG" base all &
     local base_pid=$!
-    rom_worker port "$port_src" "$port_is_url" "$port_dl_rc" "$P_IMG" port "${PORT_PARTITIONS// /,}" &
+    # Extract vendor/odm from the donor too: they stay base partitions, but the
+    # donor images are the source of the AIDL perf2/uniperf/qnextgen binaries,
+    # private libraries and ODM perf configs (see uniperf_perf2_fix).
+    rom_worker port "$port_src" "$port_is_url" "$port_dl_rc" "$P_IMG" port "${PORT_PARTITIONS// /,},vendor,odm" &
     local port_pid=$!
 
     # Combined download status: one line shows the state of both ROM downloads.
@@ -2564,6 +2602,7 @@ main() {
     vibrator_bridge_fix  # label devices/marble/vendor vibrator bridge + add its vendor CIL rule
     ir_bridge_fix  # label devices/marble/vendor IR AIDL service (issue #1)
     qspm_fix       # A17 gmscore_app -> vendor_hal_qspmhal_client (Adreno profiles via HIDL QSPM)
+    uniperf_perf2_fix  # donor A17 AIDL perf2/uniperf + qnextgen SnapdragonServices HALs
     vendor_hal_note  # A17 donor + base vendor HIDL: missing AIDL instances are reported (after devices/)
     apps_from_url      # Camera from URL (APPS_FROM_URL), overrides debloat, devices/ and the base
     browser_fallback   # after debloat: ROM without a browser -> install Chrome (BROWSER_FALLBACK=auto|true|false)
