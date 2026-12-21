@@ -1813,6 +1813,25 @@ qspm_fix() {
     ok "qspm-fix: gmscore_app allowed to use HIDL vendor_hal_qspmhal"
 }
 
+# A17 donor: HyperOSCustFeatureResolve lives in system_server and is labelled
+# hyperos_cust_feature_resolve_service in system_ext, but the donor policy only
+# grants find to untrusted_app_all. Platform/vendor app domains get SELinux
+# find denials and an NPE fallback on every call; see
+# scripts/cust_feature_resolve_fix.py.
+cust_feature_resolve_fix() {
+    local logf="$WORK/cust_feature_resolve_fix.log" line
+    if ! python3 "$SCRIPT_DIR/cust_feature_resolve_fix.py" "$P_FS" > "$logf" 2>&1; then
+        cat "$logf" >&2
+        die "cust-feature-fix: cannot patch system_ext sepolicy (do not flash this build)"
+    fi
+    while IFS= read -r line; do log "$line"; done < "$logf"
+    if grep -q 'skipped' "$logf"; then
+        warn "cust-feature-fix: skipped (see log); app domains may still fall back on HyperOSCustFeatureResolve"
+        return 0
+    fi
+    ok "cust-feature-fix: platform/vendor app domains allowed to find HyperOSCustFeatureResolve"
+}
+
 # A17 donor AIDL perf2/uniperf + SnapdragonServices (qnextgen): the base
 # vendor only has HIDL perf 2.3. The donor binaries, their private library
 # closure, seccomp/VINTF/perf configs and ODM perf configs are extracted from
@@ -2618,6 +2637,7 @@ main() {
     ir_bridge_fix  # label devices/marble/vendor IR AIDL service (issue #1)
     micharge_bridge_fix  # label devices/marble/vendor AIDL IMiCharge bridge
     qspm_fix       # A17 gmscore_app -> vendor_hal_qspmhal_client (Adreno profiles via HIDL QSPM)
+    cust_feature_resolve_fix  # A17 donor: allow app domains to find HyperOSCustFeatureResolve
     uniperf_perf2_fix  # donor A17 AIDL perf2/uniperf + qnextgen SnapdragonServices HALs
     vendor_hal_note  # A17 donor + base vendor HIDL: missing AIDL instances are reported (after devices/)
     apps_from_url      # Camera from URL (APPS_FROM_URL), overrides debloat, devices/ and the base
