@@ -272,19 +272,6 @@ If you supply your own bridge, drop it into `devices/marble/vendor/` (binary, rc
 
 The checks to run on the phone after flashing: `service call consumer_ir 1` must return `true` for IR, `service call consumer_ir 3` must return the supported frequency ranges, and `cmd vibrator_manager synced -f oneshot 600 255` must finish (about 0.6 s) with `dumpsys vibrator_manager` showing `vibratorIds = [0]`. For vibration only the last check applies.
 
-### AIDL perf2 / uniperf and SnapdragonServices (qnextgen)
-
-The A17 framework waits for AIDL `vendor.qti.hardware.perf2.IPerf/default` and `vendor.xiaomi.hardware.uniperf.IUniperf/default`, while the marble base vendor only runs HIDL perf 2.3. The donor vendor also ships `qnextgen-api-fwk-mgr`, which registers `vendor.qti.snapdragonServices.ISnapdragonServices/default` and `vendor.qti.qesdhalaidl.IQesdhal/default`; perf2 blocks in `Qspmhal::registerQspm()` waiting for SnapdragonServices before it starts its binder thread pool.
-
-Nothing proprietary is committed for this: `scripts/uniperf_perf2_fix.py` (run by `port.sh` as `uniperf_perf2_fix`) extracts the donor binaries, their recursive `DT_NEEDED` vendor library closure (plus `libapexsupport.so` from the donor system), seccomp policies, VINTF manifests, and the `MispeedDeviceConfig.json` / `MispeedMapConfig.json` / `UniperfHintMapsConfig.xml` ODM configs from the donor `vendor.img`/`odm.img` during the build, then adapts the perf2/uniperf configs to marble’s `ukee` target and rewrites the private library closure. The donor `vendor`/`odm` images are unpacked only as a source (the port keeps the base partitions) and removed afterwards.
-
-- Donor binaries go to `/vendor/bin/hw/` (`vendor.qti.hardware.perf2-hal-service`, `vendor.xiaomi.hardware.uniperf-service`, `qnextgen-api-fwk-mgr`), private libraries to `/vendor/uniperf-perf2/lib64` and `/vendor/qnextgen/lib64` so the base HIDL perf 2.3 stack in `/vendor/lib64` stays untouched.
-- `devices/marble/vendor/bin/hw/run-with-libs` (source `scripts/run_with_libs.c`, rebuilt with `scripts/build_run_with_libs.sh`) sets `LD_LIBRARY_PATH` to the private directory before `execv()`; init's `setenv`/`env` did not reach the linker for these services. The fix copies it to `run-with-libs-qesd` so init selects `vendor_hal_qesdhal_default_exec` for qnextgen and `vendor_hal_perf_default_exec` for perf2/uniperf.
-- `devices/marble/vendor/etc/init/uniperf-perf2-qnextgen.rc` starts all three services and creates `/data/vendor/qesdk`; the base `qesdk-manager.rc` is replaced with a comment so the old `qesdk-manager` does not take socket `qesd`.
-- Marble perf2 configs: perf2 identifies marble as target `ukee` (SM7475 `soc_id` 591), not `taro`. `uniperf_perf2_fix.py` adds `Applist="*"` ukee selection entries (drag/scroll/touch/launch/`0x1081` subtypes/`0x1083`/`0x1099`/`0x11a0`) to the base `perfboostselection.xml`, enables WLCLite in `perfconfigstore.xml`, copies the donor `commonsysnodesconfigs.xml` (`SysNode Idx="0x1C"` → `/data/vendor/lm/` needed by the WLC AppClassifier database), adapts `targetsysnodesconfigs.xml` DRM nodes to marble `/sys/class/drm/sde-crtc-0/...`, adapts the donor `<ThermalBreakConfigs>` table to marble clusters/frequencies (`cpu0`/`cpu4`/`cpu7` clamped to 1804/2496/2918 MHz), adds qcom mappings for `0x1086/1` and `0x1081/107` to `UniperfHintMapsConfig.xml`, and writes marble CPU/GPU/DDR values to `MispeedDeviceConfig.json`.
-- The private `/vendor/uniperf-perf2/lib64` closure also pulls `libqti-appclassifier.so` + `libperfdb.so`/`libsqlite.so` (WLC workload classifier) and `libqti-tgpa.so`/`libqti-qape-engine.so` (scenario extension modules) from the donor vendor image. Donor `liblearningmodule.so`/`libmemperfd.so` are intentionally not added: they need the donor ABI/DB stack and crash the donor scenariod on this base (`APE_ACTION_MGR` heap corruption), and `libgamestudio_concurrency.so` is absent from the donor vendor/odm images.
-- The fix adds the `fs_config`/`file_contexts` entries, runtime `vendor_file_contexts` labels (including `/data/vendor/qesdk -> vendor_data_file` and the new perf configs), `vendor_service_contexts` entries, and vendor CIL types/rules (`hal_perf2_service`, `hal_uniperf_service`, `vendor_hal_snapx_service`, `vendor_hal_qesdhalaidl_service`, all declared in the vendor policy) plus the `execute_no_trans`, binder/fd and data-dir rules; the stale precompiled policy is removed.
-
 ### HyperOSCustFeatureResolve SELinux find rules
 
 The A17 donor framework registers the `HyperOSCustFeatureResolve` Binder service in system_server and labels it `hyperos_cust_feature_resolve_service` in `system_ext`, but `system_ext_sepolicy.cil` only grants `find` to `untrusted_app_all`. The remaining platform/vendor app domains (`mediaprovider`, `mediaprovider_app`, `network_stack`, `secure_element`, `cameramind_app`, `mosey_app`, `rkpdapp`, `vendor_qti_embmssl_app`, `vendor_wlc_app`, `vendor_qtidataservices_app`, `vendor_qcc_app`, `vendor_qti_poweroffalarm_app`, `vendor_timeservice_app`, `vendor_location_app`, `vendor_powermodule_app`, `vendor_xpanprovider_app`) get `avc: denied { find }`, `ServiceManager.getService()` returns null and `HyperOSCustFeatureResolve.get*` logs an NPE before falling back to the caller default.
@@ -443,8 +430,6 @@ devices/marble/vendor/etc/vintf/manifest/vibrator-bridge.xml
 devices/marble/vendor/bin/hw/ir-bridge        AIDL IConsumerIr/default service over consumerir.qcom.so (source: scripts/ir_bridge.cpp)
 devices/marble/vendor/etc/init/ir-bridge.rc
 devices/marble/vendor/etc/vintf/manifest/ir-bridge.xml
-devices/marble/vendor/bin/hw/run-with-libs     LD_LIBRARY_PATH launcher for donor perf2/uniperf/qnextgen (source: scripts/run_with_libs.c)
-devices/marble/vendor/etc/init/uniperf-perf2-qnextgen.rc
 ```
 
 These are copied after the files taken straight from the base ROM, so when the same file exists in both places, the one in this folder wins. If there's anything else you want forced to the marble version, just drop it in here using the same folder structure as in the ROM.
@@ -506,10 +491,6 @@ scripts/vibrator_bridge_fix.py       labels the bridge files and adds the minima
 scripts/ir_bridge.cpp                own vendor AIDL IConsumerIr/default service over the stock consumerir.qcom.so module
 scripts/build_ir_bridge.sh           builds devices/marble/vendor/bin/hw/ir-bridge with the Android NDK
 scripts/ir_bridge_fix.py             labels the IR bridge files and updates runtime vendor_file_contexts (issue #1)
-scripts/run_with_libs.c              tiny LD_LIBRARY_PATH launcher for the donor perf2/uniperf/qnextgen services
-scripts/build_run_with_libs.sh       builds devices/marble/vendor/bin/hw/run-with-libs with the Android NDK
-scripts/uniperf_perf2_fix.py         extracts donor perf2/uniperf/qnextgen binaries/libs/configs, labels them and adds vendor CIL rules
-tests/test_uniperf_perf2_fix.sh      regression test for the donor perf2/uniperf/qnextgen extraction labels/policy
 tests/test_arch64_sync.sh            regression test for the arch64 base/port config path matching
 tests/test_arch64_runtime.sh         regression test for the 32-bit runtime overlay (linker + libs as real files)
 tests/test_arch64_autodetect.sh      regression test for the 64-bit-only donor detection and ARCH64_RUNTIME=auto decision
