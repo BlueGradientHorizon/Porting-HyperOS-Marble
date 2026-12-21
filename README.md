@@ -8,6 +8,10 @@ The output is a zip you can install straight from OrangeFox. Its contents and la
 
 > **This is still a TEST build.** The workflow runs and the zip gets built, but porting across Android versions always carries a risk of bootloops or broken features. Back up anything important first, and make sure you know how to get back to your previous ROM.
 
+### Development workflow
+
+All fixes are developed on the `untested` branch first. Only after a fix is verified on a real device is `untested` rebased onto `main` and merged into `main`; `main` is the stable branch.
+
 ### Before you start
 
 - A POCO F5 (marble) with an unlocked bootloader and a working custom recovery (OrangeFox or TWRP).
