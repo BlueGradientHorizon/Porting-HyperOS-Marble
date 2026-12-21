@@ -2648,6 +2648,7 @@ main() {
     fix_aod_overlay
     fix_miui_idmap_policy  # A17: libmiui_runtime idmap policy + force re-sign MIUI overlays (WebView/GMS)
     fix_provision_pai_overlay  # static RRO on com.android.provision: no Play final hold / PAI-VPA installs
+    fix_round_corner_overlay  # A17 SystemUI rounded-corner masks: add support_round_corner to base DevicesOverlay.apk
     fix_rro_signatures  # Android 16+ rejects v1-only/unsigned static overlays (issue #5)
     millet_fix
     unlock_device_features
