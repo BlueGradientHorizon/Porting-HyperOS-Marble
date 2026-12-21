@@ -47,13 +47,16 @@ python3 - "$jar" "$work/aapt2" "$work/android-framework.jar" <<'PY'
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:
     names = set(z.namelist())
-    for entry in ("prebuilt/linux/aapt2", "prebuilt/android-framework.jar"):
-        if entry not in names:
-            raise SystemExit("missing %s in apktool.jar" % entry)
+    if "prebuilt/linux/aapt2" not in names:
+        raise SystemExit("missing prebuilt/linux/aapt2 in apktool.jar")
+    framework = next((e for e in ("prebuilt/android-framework.jar", "brut/androlib/android-framework.jar")
+                      if e in names), None)
+    if framework is None:
+        raise SystemExit("missing android-framework.jar in apktool.jar")
     with open(sys.argv[2], "wb") as fh:
         fh.write(z.read("prebuilt/linux/aapt2"))
     with open(sys.argv[3], "wb") as fh:
-        fh.write(z.read("prebuilt/android-framework.jar"))
+        fh.write(z.read(framework))
 PY
 chmod +x "$work/aapt2"
 
