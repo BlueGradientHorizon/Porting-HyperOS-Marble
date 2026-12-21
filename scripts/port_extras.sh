@@ -15,7 +15,6 @@
 #    material_props             HyperOS 4 material props (Advanced textures / Visual style), issue yudharn/Porting-HyperOS-Marble#5
 #    disable_setupwizard_pai    skip the Google SetupWizard "More apps" (Play VPA/PAI) step
 #    fix_provision_pai_overlay  static RRO on com.android.provision: no Play final hold / PAI-VPA installs
-#    fix_round_corner_overlay   A17 SystemUI rounded-corner masks for marble (base DevicesOverlay + support_round_corner)
 #    extra_props                extra props borrowed from CraftyOS RC1.0, issue yudharn/Porting-HyperOS-Marble#9 (EXTRA_PROPS=true default)
 #    hide_ai_key                hide the donor "AI button" Settings entry, issue yudharn/Porting-HyperOS-Marble#6
 #    drop_rear_screen           drop the donor rear-screen payload, issue yudharn/Porting-HyperOS-Marble#7
@@ -266,52 +265,6 @@ fix_rro_signatures() {
     else
         ok "overlay sign: $signed/$n static overlay(s) re-signed (Android 16+ requires v2/v3)"
     fi
-}
-
-# ------------------------------------------------------------------ A17 rounded-corner masks
-# A17 MiuiSystemUI gates ScreenDecorations' rounded-corner mask windows
-# (RoundCornerTop/RoundCornerBottom: marble screen_round_corner_* PNGs and
-# new_round_height_* dimens) on bool/support_round_corner (static enable) and
-# bool/support_prop_round_corner (dynamic sys.display.rounded_corner_type path).
-# Both default to false in the donor SystemUI APK; the donor A17 DevicesOverlay
-# sets them, but the port replaces that overlay with the marble A15 one, which
-# only carries the obsolete bool/new_round_corner_size. Without the masks the
-# launcher open animation rounds the app window to the 90 px DisplayInfo corners
-# and the larger smooth screen-corner area shows the wallpaper/background as
-# flashing dark corners. Add the two flags (values + public ids) to the marble
-# DevicesOverlay.apk, rebuild and sign it.
-fix_round_corner_overlay() {
-    local apk="$P_FS/product/overlay/DevicesOverlay.apk"
-    local dec="$WORK/round_corner_overlay" out="$WORK/DevicesOverlay.patched.apk" summary
-    if [[ ! -f $apk ]]; then
-        log "round corner: product/overlay/DevicesOverlay.apk not in the port, skipped"
-        return 0
-    fi
-    rm -rf "$dec" "$out"
-    rm -f "$apk.idsig"
-    if ! apk_tool d "$apk" "$dec"; then
-        tail -n 15 "$WORK/apktool.log" >&2
-        warn "round corner: DevicesOverlay.apk decode failed, overlay kept"
-        return 0
-    fi
-    if ! summary=$(python3 "$SCRIPT_DIR/round_corner_overlay.py" "$dec"); then
-        warn "round corner: DevicesOverlay.apk resource patch failed, overlay kept"
-        return 0
-    fi
-    if [[ $summary == changed=0* ]]; then
-        ok "round corner: DevicesOverlay.apk already enables the A17 screen corner masks"
-        return 0
-    fi
-    if ! apk_tool b "$dec" "$out"; then
-        tail -n 15 "$WORK/apktool.log" >&2
-        warn "round corner: DevicesOverlay.apk rebuild failed, overlay kept"
-        return 0
-    fi
-    apk_sign "$out"
-    cp -f "$out" "$apk"
-    chmod 0644 "$apk"
-    rm -f "$apk.idsig"
-    ok "round corner: DevicesOverlay.apk enables the A17 screen corner masks ($summary)"
 }
 
 # ------------------------------------------------------------------ MIUI idmap policy (Android 17 WebView/GMS)

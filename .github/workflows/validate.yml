@@ -135,23 +135,6 @@ jobs:
           fi
           APKTOOL_JAR="$jar" bash tests/test_provision_pai_overlay.sh
 
-      - name: Rounded corner overlay regression test
-        # A17 SystemUI needs support_round_corner=true in the base marble DevicesOverlay.apk
-        # (the donor A15 overlay only has new_round_corner_size); otherwise ScreenDecorations
-        # never draws RoundCornerTop/Bottom and the launcher open animation flashes dark corners.
-        run: |
-          set -euo pipefail
-          if ! { command -v apksigner && command -v zipalign && command -v keytool && command -v java; } >/dev/null 2>&1; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq apksigner zipalign default-jre-headless >/dev/null
-          fi
-          sha=523b0f6378e77e9e93ba6e15a064f45b26274eab
-          jar="${RUNNER_TEMP}/apktool.jar"
-          if [ ! -f "$jar" ]; then
-            curl -fsSL --retry 3 -o "$jar" "https://raw.githubusercontent.com/toraidl/hyperos_port/${sha}/bin/apktool/apktool.jar"
-          fi
-          APKTOOL_JAR="$jar" bash tests/test_round_corner_overlay.sh
-
       - name: AI button entry regression test
         # Issue yudharn/Porting-HyperOS-Marble#6: the donor mi_ext cust feature enables the "AI button" Settings
         # row on marble, which has no AI key.
