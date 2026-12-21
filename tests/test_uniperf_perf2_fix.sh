@@ -45,6 +45,71 @@ for rel in m.ODM_COPY:
 for libdir, _ in m.PRIVATE_LIB_DIRS:
     mk(libdir + "/libdummy.so")
 
+# Marble base perf configs + donor fixtures consumed by
+# apply_perf_config_overrides(). Real builds parse the full stock files and
+# donor vendor/odm copies; the fixtures keep this test focused and fast.
+mk("vendor/etc/perf/perfboostsconfig.xml", b"""<?xml version="1.0" encoding="utf-8"?>
+<BoostConfigs><PerfBoost>
+  <Config Id="0x00001082" Type="1" Enable="true" Timeout="400" Target="ukee" Resources="0x1082, 1" />
+  <Config Id="0x00001082" Type="2" Enable="true" Timeout="400" Target="ukee" Resources="0x1082, 2" />
+  <Config Id="0x00001080" Type="1" Enable="true" Target="ukee" Resources="0x1080, 1" />
+  <Config Id="0x00001080" Type="4" Enable="true" Timeout="80" Target="ukee" Resources="0x1080, 4" />
+  <Config Id="0x00001087" Type="1" Enable="true" Timeout="0" Target="ukee" Resources="0x1087, 1" />
+  <Config Id="0x00001086" Enable="true" Target="ukee" Resources="0x1086, 1" />
+  <Config Id="0x00001083" Enable="true" Timeout="400" Resources="0x1083, 1" />
+  <Config Id="0x00001081" Type="3" Enable="true" Timeout="15000" Target="ukee" Resources="0x1081, 3" />
+  <Config Id="0x00001081" Type="6" Enable="true" Timeout="2000" Target="ukee" Resources="0x1081, 6" />
+  <Config Id="0x00001099" Type="0" Enable="true" Timeout="2000" Target="ukee" Fps="60" Resources="0x1099, 60" />
+  <Config Id="0x00001099" Type="0" Enable="true" Timeout="2000" Target="ukee" Fps="120" Resources="0x1099, 120" />
+</PerfBoost></BoostConfigs>
+""")
+mk("vendor/etc/perf/perfboostselection.xml", b"""<?xml version="1.0" encoding="utf-8"?>
+<BoostConfigs>
+    <PerfBoost>
+        <Config Id="0x00001081" Type="1" Enable="true" Timeout="600" Target="ukee"
+                Resources="0x1081, 1" Applist="com.android.settings" />
+        <Config Id="0x00001080" Type="2" Enable="true" Target="ukee" Fps="60"
+                Resources="0x1080, 60" Applist="com.miui.home" />
+        <Config Id="0x00001080" Type="2" Enable="true" Target="ukee" Fps="120"
+                Resources="0x1080, 120" Applist="com.miui.home" />
+    </PerfBoost>
+</BoostConfigs>
+""")
+mk("vendor/etc/perf/perfconfigstore.xml", b"""<?xml version="1.0" encoding="utf-8"?>
+<PerfConfigs>
+</PerfConfigs>
+""")
+mk("vendor/etc/perf/commonsysnodesconfigs.xml", b"""<?xml version="1.0" encoding="utf-8"?>
+<ResourceConfigs><PerfResources>
+  <SysNode Idx="0x1C" Node="/data/vendor/lm/" />
+</PerfResources></ResourceConfigs>
+""")
+mk("vendor/etc/perf/targetsysnodesconfigs.xml", b"""<?xml version="1.0" encoding="utf-8"?>
+<ResourceConfigs><PerfResources>
+  <SysNode Idx="0x14" Node="/sys/class/drm/card0-sde-crtc-0/measured_fps" />
+</PerfResources></ResourceConfigs>
+""")
+mk("vendor/etc/perf/thermalbreakboostconfig.xml", b"""<?xml version="1.0" encoding="utf-8"?>
+<ThermalBreakConfigs><PerfhintBreak>
+  <Config Id="0x00001081" Type="1" Scence="0">
+    <Breakinfo Temperature="25000"
+      Target0="boost:1 cpu0:3225600 cpu3:3225600 cpu6:4377600 cpumask:ff"
+      Target1="boost:1 cpu0:3225600 cpu3:3225600 cpu6:4377600 cpumask:ff"
+      Target2="boost:1 cpu0:3225600 cpu3:3225600 cpu6:4377600 cpumask:ff"/>
+  </Config>
+</PerfhintBreak></ThermalBreakConfigs>
+""")
+mk("odm/etc/UniperfHintMapsConfig.xml", b"""<?xml version="1.0" encoding="UTF-8"?>
+<BoostConfigs>
+    <HintConfig hintid="0x00001086"  hinttype ="1" >
+        <Platform target="xring" hintid="214" timeout="-1" />
+    </HintConfig>
+    <HintConfig hintid="0x00001081"  hinttype ="107" >
+        <Platform target="xring" hintid="6" timeout="-1" />
+    </HintConfig>
+</BoostConfigs>
+""")
+
 # base configs in the normalized (post-configfix) format
 mk("config/vendor_fs_config", b"/ 0 0 0755\nvendor/lib64 0 0 0755\n")
 mk("config/vendor_file_contexts", b"/ u:object_r:vendor_file:s0\n")
@@ -87,6 +152,49 @@ check "ODM config gets vendor_configs_file" \
     "$root/config/odm_file_contexts"
 check "ODM fs_config entry added" \
     grep -qx 'odm/etc/UniperfHintMapsConfig.xml 0 0 0644' "$root/config/odm_fs_config"
+
+# Marble ukee perf config generation/adaptation.
+check "marble selection override block added" \
+    grep -q 'marble ukee config overrides v3' "$root/vendor/etc/perf/perfboostselection.xml"
+check "0x1099/65535 selection uses stock 120fps resources" \
+    grep -q 'Resources="0x1099, 120"' "$root/vendor/etc/perf/perfboostselection.xml"
+check "0x11a0/11 selection resources adapted to marble" \
+    grep -q 'Resources="0x40c00000, 0x5, 0x42804000, 6, 0x42808000, 0x2"' \
+    "$root/vendor/etc/perf/perfboostselection.xml"
+check "ukee WLC property added to perfconfigstore" \
+    grep -q 'ro.vendor.perf.enable.wlclite" Value="true" Target="ukee"' \
+    "$root/vendor/etc/perf/perfconfigstore.xml"
+check "thermalbreak config adapted to marble clusters" \
+    bash -c "grep -q 'cpu0:1804800 cpu4:2496000 cpu7:2918400' '$root/vendor/etc/perf/thermalbreakboostconfig.xml' && ! grep -q 'cpu3:' '$root/vendor/etc/perf/thermalbreakboostconfig.xml' && ! grep -q 'cpu6:' '$root/vendor/etc/perf/thermalbreakboostconfig.xml'"
+check "targetsysnodes drm path adapted to marble" \
+    bash -c "grep -q '/sys/class/drm/sde-crtc-0/measured_fps' '$root/vendor/etc/perf/targetsysnodesconfigs.xml' && ! grep -q 'card0-sde-crtc-0' '$root/vendor/etc/perf/targetsysnodesconfigs.xml'"
+check "commonsysnodes WLC database node present" \
+    grep -q '/data/vendor/lm/' "$root/vendor/etc/perf/commonsysnodesconfigs.xml"
+check "UniperfHintMaps qcom mappings added" \
+    bash -c "grep -q 'target=\"qcom\" hintid=\"0x00001086\"' '$root/odm/etc/UniperfHintMapsConfig.xml' && grep -q 'target=\"qcom\" hintid=\"0x00001081\" timeout=\"-1\" hinttype=\"107\"' '$root/odm/etc/UniperfHintMapsConfig.xml'"
+check "MispeedDeviceConfig uses marble frequencies" python3 - "$root/odm/etc/MispeedDeviceConfig.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+assert d["cpufreq"]["little_core_value"][0] == 1804
+assert d["cpufreq"]["big_core_value"][0] == 2496
+assert d["cpufreq"]["prime_core_value"][0] == 2918
+assert d["gpufreq"] == [0, 2, 4]
+assert d["ddrfreq"]["values"] == [3196000, 2736000, 2092000]
+PY
+check "new perf config fs_config entries labelled 0644" \
+    bash -c "for f in perfboostselection.xml perfconfigstore.xml commonsysnodesconfigs.xml targetsysnodesconfigs.xml thermalbreakboostconfig.xml; do grep -qx \"vendor/etc/perf/\$f 0 0 0644\" '$root/config/vendor_fs_config' || exit 1; done"
+check "new perf config file_contexts entries labelled" python3 - "$root/config/vendor_file_contexts" <<'PY'
+import sys
+t = open(sys.argv[1], encoding="utf-8").read()
+for f in ("perfboostselection.xml", "perfconfigstore.xml",
+          "commonsysnodesconfigs.xml", "targetsysnodesconfigs.xml",
+          "thermalbreakboostconfig.xml"):
+    pat = "/vendor/etc/perf/" + f.replace(".", "\\.") + " u:object_r:vendor_configs_file:s0"
+    assert pat in t, pat
+PY
+check "runtime file_contexts labels thermalbreak config" \
+    grep -qF '/(vendor|system/vendor)/etc/perf/thermalbreakboostconfig\.xml u:object_r:vendor_configs_file:s0' \
+    "$root/vendor/etc/selinux/vendor_file_contexts"
 
 check "runtime file_contexts labels qesdk data dir" \
     grep -qF '/data/vendor/qesdk(/.*)? u:object_r:vendor_data_file:s0' \

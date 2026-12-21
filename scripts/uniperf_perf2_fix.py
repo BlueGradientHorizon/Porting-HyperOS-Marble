@@ -14,6 +14,8 @@ configs are pulled from the donor vendor/odm images during the port build.
 The donor libraries are kept in private vendor directories so the base HIDL
 perf 2.3 stack in /vendor/lib64 is not overwritten; init starts the services
 through the small in-tree run-with-libs launcher (scripts/run_with_libs.c).
+The donor perf configs are adapted to marble's perf target name ("ukee" on the
+SM7475), frequency limits and cluster layout by apply_perf_config_overrides().
 
 Usage:
   uniperf_perf2_fix.py <base_fs_root> [options]
@@ -30,6 +32,7 @@ Options:
 """
 import argparse
 import glob
+import json
 import os
 import re
 import shutil
@@ -37,8 +40,43 @@ import struct
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 
 ESCAPE = re.compile(r"([^-_/a-zA-Z0-9])")
+
+# Marble (SM7475) is detected by the donor perf2 stack as target "ukee"
+# (/sys/devices/soc0/soc_id = 591), not as "taro" (ro.board.platform). The
+# donor hongkong configs are written for a different target/CPU, so the
+# helper below adapts the needed ukee selection entries and thermal-break
+# table to marble frequencies while the donor perf libraries are installed.
+MARBLE_TARGET = "ukee"
+MARBLE_SELECTION_MARKER = "<!-- marble ukee config overrides v3 -->"
+MARBLE_STORE_MARKER = "<!-- marble ukee config overrides: WLC enable -->"
+MARBLE_CPU_MAX_KHZ = {"cpu0": 1804800, "cpu4": 2496000, "cpu7": 2918400}
+MARBLE_MISPEED = {
+    "cpufreq": {
+        "little_core_value": [1804, 1555, 1228],
+        "big_core_value": [2496, 2112, 1555],
+        "prime_core_value": [2918, 2592, 2131],
+    },
+    "gpufreq": [0, 2, 4],
+    "ddrfreq": {"values": [3196000, 2736000, 2092000]},
+}
+# 0x11a0 (SpeedUI scene boost) resources adapted to marble: msm_performance
+# cpu min/max values are in MHz and cluster suffixes are 0x000=big,
+# 0x100=little, 0x200=prime; kgsl power levels are clamped to 0..6.
+MARBLE_11A0_RESOURCES = {
+    "1": "0x40c00000, 0x5, 0x40804000, 2496, 0x40804100, 1804, 0x40804200, 2918, "
+         "0x40800000, 2035, 0x40800100, 1804, 0x40800200, 1766, "
+         "0x42804000, 0x6, 0x42808000, 0x2",
+    "2": "0x40c00000, 0x5, 0x40804000, 2496, 0x40804100, 1804, 0x40804200, 2918, "
+         "0x40800000, 2035, 0x40800100, 1804, 0x40800200, 1766, "
+         "0x42804000, 6, 0x42808000, 0x2",
+    "10": "0x40c00000, 0x5, 0x40804000, 2496, 0x40804100, 1804, 0x40804200, 2918, "
+          "0x40800000, 2380, 0x40800100, 1804, 0x40800200, 2284, "
+          "0x42804000, 0x6, 0x42808000, 0x2",
+    "11": "0x40c00000, 0x5, 0x42804000, 6, 0x42808000, 0x2",
+}
 
 # Donor vendor files copied to the same relative paths in the port vendor tree.
 VENDOR_COPY = [
@@ -56,6 +94,13 @@ VENDOR_COPY = [
     "/etc/perf/qapeconfigstore.xml",
     "/etc/perf/qapegameconfig.txt",
     "/etc/perf/OEM_SPECIFIC/rules",
+    # Donor perf2 configs adapted for marble below: commonsysnodesconfigs adds
+    # SysNode Idx 0x1C (/data/vendor/lm/) required by the WLC AppClassifier DB;
+    # targetsysnodesconfigs/thermalbreakboostconfig are rewritten in place by
+    # apply_perf_config_overrides().
+    "/etc/perf/commonsysnodesconfigs.xml",
+    "/etc/perf/targetsysnodesconfigs.xml",
+    "/etc/perf/thermalbreakboostconfig.xml",
 ]
 
 # Donor ODM configs consumed by perf2/uniperf (all live under /odm/etc).
@@ -120,6 +165,14 @@ CONFIG_REFS = [
     "vendor/etc/perf/qapeconfigstore.xml",
     "vendor/etc/perf/qapegameconfig.txt",
     "vendor/etc/perf/OEM_SPECIFIC/rules",
+    # Marble-adapted perf2 configs (generated/adapted by
+    # apply_perf_config_overrides): selection/WLC store from base stock,
+    # sysnodes/thermal-break from donor.
+    "vendor/etc/perf/perfboostselection.xml",
+    "vendor/etc/perf/perfconfigstore.xml",
+    "vendor/etc/perf/commonsysnodesconfigs.xml",
+    "vendor/etc/perf/targetsysnodesconfigs.xml",
+    "vendor/etc/perf/thermalbreakboostconfig.xml",
 ]
 ODM_CONFIG_REFS = [
     "odm/etc/MispeedDeviceConfig.json",
@@ -137,9 +190,21 @@ PRIVATE_LIB_DIRS = [
     ("vendor/qnextgen/lib64", [QNEXTGEN_BIN]),
 ]
 # Extra donor vendor libraries that are not DT_NEEDED of the main binaries but
-# belong to the tested private set (uniperf client library).
+# belong to the tested private set:
+# - libuniperf_client_vendor.so: client library for the uniperf AIDL service;
+# - libqti-appclassifier.so (+ libperfdb.so/libsqlite.so closure): WLC
+#   workload classifier loaded by WLCLite in libqti-scenariod; it needs
+#   SysNode 0x1C (/data/vendor/lm/) from commonsysnodesconfigs.xml;
+# - libqti-tgpa.so / libqti-qape-engine.so: scenario extension modules that
+#   the donor scenariod tries to dlopen (their dependencies are resolved into
+#   the same private directory so the base /vendor/lib64 stays untouched).
 EXTRA_CLOSURE_ROOTS = {
-    "vendor/uniperf-perf2/lib64": ["/lib64/libuniperf_client_vendor.so"],
+    "vendor/uniperf-perf2/lib64": [
+        "/lib64/libuniperf_client_vendor.so",
+        "/lib64/libqti-appclassifier.so",
+        "/lib64/libqti-tgpa.so",
+        "/lib64/libqti-qape-engine.so",
+    ],
 }
 
 SERVICE_CONTEXTS = [
@@ -174,6 +239,11 @@ RUNTIME_FC = [
     ("/(vendor|system/vendor)/etc/perf/qapegameconfig\\.txt", CONFIG_LABEL),
     ("/(vendor|system/vendor)/etc/perf/factorsconfig\\.xml", CONFIG_LABEL),
     ("/(vendor|system/vendor)/etc/perf/pinnerconfigstore\\.xml", CONFIG_LABEL),
+    ("/(vendor|system/vendor)/etc/perf/perfboostselection\\.xml", CONFIG_LABEL),
+    ("/(vendor|system/vendor)/etc/perf/perfconfigstore\\.xml", CONFIG_LABEL),
+    ("/(vendor|system/vendor)/etc/perf/commonsysnodesconfigs\\.xml", CONFIG_LABEL),
+    ("/(vendor|system/vendor)/etc/perf/targetsysnodesconfigs\\.xml", CONFIG_LABEL),
+    ("/(vendor|system/vendor)/etc/perf/thermalbreakboostconfig\\.xml", CONFIG_LABEL),
     ("/data/vendor/qesdk(/.*)?", "u:object_r:vendor_data_file:s0"),
 ]
 
@@ -557,6 +627,318 @@ def resolve_closure(roots, vendor, system_libs):
     return closure
 
 
+# --------------------------------------------------------- marble perf configs
+def _parse_configs(xml_text):
+    """Return the Config attribute dictionaries of a QTI perf XML file."""
+    root = ET.fromstring(xml_text.lstrip("\ufeff"))
+    return [dict(el.attrib) for el in root.iter("Config")]
+
+
+def _target_has(cfg, target):
+    return target in [x.strip() for x in cfg.get("Target", "").split(",")]
+
+
+def _fps_ok(cfg, desired="120"):
+    fps = cfg.get("Fps", "")
+    if not fps:
+        return True
+    return desired in [x.strip() for x in fps.split(",")]
+
+
+def _pick_res_config(cmds, ident, typ, target):
+    """Pick a Config with resources; prefer the 120 fps variant when present."""
+    cands = []
+    for cfg in cmds:
+        if int(cfg.get("Id", "0"), 0) != int(ident, 0):
+            continue
+        if (cfg.get("Type") or "") != typ:
+            continue
+        if target and not _target_has(cfg, target):
+            continue
+        if not cfg.get("Resources", "").strip():
+            continue
+        cands.append(cfg)
+    for cfg in cands:
+        if _fps_ok(cfg, "120"):
+            return cfg
+    return cands[0] if cands else None
+
+
+def _fmt_xml_attr(key, value):
+    value = value.replace("&", "&amp;").replace('"', "&quot;")
+    return '%s="%s"' % (key, value)
+
+
+def _config_xml(attrs, indent="        "):
+    lines = [indent + "<Config"]
+    for key, value in attrs.items():
+        if value is None:
+            continue
+        if key == "Resources":
+            value = " ".join(str(value).split())
+        lines.append(indent + "    " + _fmt_xml_attr(key, str(value)))
+    lines[-1] += " />"
+    return "\n".join(lines)
+
+
+def _add_selection_config(out, ident, typ, timeout, resources):
+    attrs = {"Id": ident}
+    if typ is not None:
+        attrs["Type"] = str(typ)
+    attrs["Enable"] = "true"
+    if timeout is not None:
+        attrs["Timeout"] = str(timeout)
+    attrs["Target"] = MARBLE_TARGET
+    attrs["Resources"] = resources
+    attrs["Applist"] = "*"
+    out.append(attrs)
+
+
+def build_marble_selection(stock_sel_text, stock_boost_text):
+    """Add ukee selection entries to the base perfboostselection.xml.
+
+    The stock base selection only covers 0x1080/0x1081 for a few system apps
+    and the donor selection is for another target, so perf2 returned size=0
+    for most MIUI hints. Entries use Applist="*" (required by the custom store
+    matcher), no Fps constraint (120 fps resources are chosen directly) and
+    marble-safe launch/scroll resources.
+    """
+    if MARBLE_SELECTION_MARKER in stock_sel_text:
+        return stock_sel_text
+    stock_sel_cfgs = _parse_configs(stock_sel_text)
+    stock_boost = _parse_configs(stock_boost_text)
+
+    base_entries = []
+    # 0x1082 resume boost, 0x1080 scroll boost, 0x1087 drag boost.
+    for ident, typ in (("0x00001082", "1"), ("0x00001082", "2"),
+                       ("0x00001080", "1"), ("0x00001080", "4"),
+                       ("0x00001087", "1")):
+        src = _pick_res_config(stock_boost, ident, typ, MARBLE_TARGET) or \
+              _pick_res_config(stock_sel_cfgs, ident, typ, MARBLE_TARGET)
+        if not src:
+            raise SystemExit("uniperf-fix: no stock ukee config for %s/%s" % (ident, typ))
+        _add_selection_config(base_entries, ident, typ, src.get("Timeout"),
+                              src.get("Resources", ""))
+
+    # 0x1080/2 scroll boost: stock selection has ukee FPS entries; use the
+    # 120 fps resources without an Fps attribute so it also matches at 120 Hz.
+    src = None
+    for cfg in stock_sel_cfgs:
+        if int(cfg.get("Id", "0"), 0) == 0x1080 and \
+           (cfg.get("Type") or "") == "2" and \
+           _target_has(cfg, MARBLE_TARGET) and _fps_ok(cfg, "120"):
+            src = cfg
+            break
+    if not src:
+        raise SystemExit("uniperf-fix: no stock ukee config for 0x1080/2")
+    _add_selection_config(base_entries, "0x00001080", "2", src.get("Timeout"),
+                          src.get("Resources", ""))
+
+    # Touch-up boost pair: 0x1085/1 and 0x1086/1 share the stock 0x1086
+    # resource (the donor uniperf service maps 0x1086/1 to qcom 0x1086/1).
+    src1086 = _pick_res_config(stock_boost, "0x00001086", "", "")
+    if not src1086:
+        raise SystemExit("uniperf-fix: no stock ukee config for 0x1086")
+    for ident, typ, timeout in (("0x00001085", "1", "500"),
+                                ("0x00001086", "1", "0")):
+        _add_selection_config(base_entries, ident, typ, timeout,
+                              src1086.get("Resources", ""))
+
+    # v3 additions: launch subtypes and other hints emitted by the A17 MIUI
+    # framework. All launch subtypes reuse the stock ukee launch resources,
+    # except type 3/6 that have dedicated (still simple) stock ukee configs.
+    launch_src = _pick_res_config(stock_sel_cfgs, "0x00001081", "1", MARBLE_TARGET)
+    if not launch_src:
+        raise SystemExit("uniperf-fix: no stock ukee config for 0x1081/1")
+    launch_res = launch_src["Resources"]
+    type3_src = _pick_res_config(stock_boost, "0x00001081", "3", MARBLE_TARGET)
+    type6_src = _pick_res_config(stock_boost, "0x00001081", "6", MARBLE_TARGET)
+    if not type3_src or not type6_src:
+        raise SystemExit("uniperf-fix: no stock ukee config for 0x1081/3 or /6")
+    res1083_src = _pick_res_config(stock_boost, "0x00001083", "", "")
+    if not res1083_src:
+        raise SystemExit("uniperf-fix: no stock config for 0x1083")
+    src1099 = None
+    for cfg in stock_boost:
+        if int(cfg.get("Id", "0"), 0) == 0x1099 and \
+           _target_has(cfg, MARBLE_TARGET) and cfg.get("Fps") == "120":
+            src1099 = cfg
+            break
+    if not src1099:
+        raise SystemExit("uniperf-fix: no stock ukee 120fps config for 0x1099")
+
+    extra_entries = []
+    for typ, timeout, res in (
+        ("2", 2000, launch_res),
+        ("3", 15000, type3_src["Resources"]),
+        ("6", 2000, type6_src["Resources"]),
+        ("10", 400, launch_res),
+        ("101", 2000, launch_res),
+        ("102", 2000, launch_res),
+        ("103", 2000, launch_res),
+        ("104", 2000, launch_res),
+        ("105", 2000, launch_res),
+        ("106", 2000, launch_res),
+        ("107", 2000, launch_res),
+        ("201", 500, launch_res),
+    ):
+        _add_selection_config(extra_entries, "0x00001081", typ, timeout, res)
+    # 0x1083 is an animation boost config with no Type attribute (type -1).
+    _add_selection_config(extra_entries, "0x00001083", None, 400,
+                          res1083_src["Resources"])
+    # 0x1099/65535 is the FPS/display hint (type 65535); stock boostsconfig
+    # has Fps=120 resources for it.
+    _add_selection_config(extra_entries, "0x00001099", "65535", 2000,
+                          src1099["Resources"])
+    for typ in ("1", "2", "10", "11"):
+        _add_selection_config(extra_entries, "0x000011a0", typ, 500,
+                              MARBLE_11A0_RESOURCES[typ])
+
+    idx = stock_sel_text.rfind("</PerfBoost>")
+    if idx < 0:
+        raise SystemExit("uniperf-fix: </PerfBoost> not found in perfboostselection.xml")
+    block1 = "\n        <!-- marble ukee config overrides -->\n" + \
+             "\n".join(_config_xml(c) for c in base_entries) + "\n"
+    block2 = "\n        <!-- marble ukee config overrides v3 -->\n" + \
+             "\n".join(_config_xml(c) for c in extra_entries) + "\n"
+    v2_text = stock_sel_text[:idx] + block1 + stock_sel_text[idx:]
+    idx2 = v2_text.rfind("</PerfBoost>")
+    return v2_text[:idx2] + block2 + v2_text[idx2:]
+
+
+def add_marble_wlc_props(store_text):
+    """Enable WLCLite in perfconfigstore.xml (marble target ukee only)."""
+    if MARBLE_STORE_MARKER in store_text:
+        return store_text
+    idx = store_text.rfind("</PerfConfigs>")
+    if idx < 0:
+        raise SystemExit("uniperf-fix: </PerfConfigs> not found in perfconfigstore.xml")
+    props = "\n".join([
+        "                <!-- marble ukee config overrides: WLC enable -->",
+        '                <Prop Name="ro.vendor.perf.enable.wlclite" Value="true" Target="%s" />' % MARBLE_TARGET,
+        '                <Prop Name="ro.vendor.wlc.exit.timeout" Value="120000" />',
+        "",
+    ])
+    return store_text[:idx] + props + store_text[idx:]
+
+
+def adapt_thermalbreak_config(xml_text):
+    """Move the donor thermal-break clusters/cpu frequencies to marble.
+
+    Donor uses cpu0/cpu3/cpu6 (SM8650-style clusters); marble has
+    cpu0 (little), cpu4 (big), cpu7 (prime). Values above the marble max are
+    clamped so the thermal-break writer gets valid per-cluster frequencies.
+    """
+    def repl(match):
+        idx, freq = match.group(1), int(match.group(2))
+        if idx == "0":
+            return "cpu0:%d" % min(freq, MARBLE_CPU_MAX_KHZ["cpu0"])
+        if idx == "3":
+            return "cpu4:%d" % min(freq, MARBLE_CPU_MAX_KHZ["cpu4"])
+        if idx == "6":
+            return "cpu7:%d" % min(freq, MARBLE_CPU_MAX_KHZ["cpu7"])
+        return match.group(0)
+    return re.sub(r"cpu([0-9]+):(\d+)", repl, xml_text)
+
+
+def adapt_target_sysnodes_config(xml_text):
+    """Use marble DRM node names (sde-crtc-0) instead of donor card0-..."""
+    return xml_text.replace("/sys/class/drm/card0-sde-crtc-0/",
+                            "/sys/class/drm/sde-crtc-0/")
+
+
+def patch_uniperf_hintmaps(xml_text):
+    """Add qcom platform mappings for touch-up (0x1086/1) and early launch
+    (0x1081/107); donor XML only had xring entries for them."""
+    patches = [
+        (
+            '    <HintConfig hintid="0x00001086"  hinttype ="1" >\n'
+            '        <Platform target="xring" hintid="214" timeout="-1" />\n'
+            '    </HintConfig>',
+            '    <HintConfig hintid="0x00001086"  hinttype ="1" >\n'
+            '        <Platform target="qcom" hintid="0x00001086" timeout="-1" hinttype="1" />\n'
+            '        <Platform target="xring" hintid="214" timeout="-1" />\n'
+            '    </HintConfig>',
+        ),
+        (
+            '    <HintConfig hintid="0x00001081"  hinttype ="107" >\n'
+            '        <Platform target="xring" hintid="6" timeout="-1" />\n'
+            '    </HintConfig>',
+            '    <HintConfig hintid="0x00001081"  hinttype ="107" >\n'
+            '        <Platform target="qcom" hintid="0x00001081" timeout="-1" hinttype="107" />\n'
+            '        <Platform target="xring" hintid="6" timeout="-1" />\n'
+            '    </HintConfig>',
+        ),
+    ]
+    for old, new in patches:
+        if new in xml_text:
+            continue
+        if old not in xml_text:
+            raise SystemExit("uniperf-fix: UniperfHintMapsConfig.xml missing expected block")
+        xml_text = xml_text.replace(old, new, 1)
+    return xml_text
+
+
+def apply_perf_config_overrides(root, changed):
+    """Generate/adapt marble perf2/uniperf configs in the ported tree.
+
+    Runs on every build (and on --skip-extract test trees); each step is
+    idempotent and only reports a change when the file content differs.
+    """
+    perf_dir = os.path.join(root, "vendor", "etc", "perf")
+    sel_path = os.path.join(perf_dir, "perfboostselection.xml")
+    boost_path = os.path.join(perf_dir, "perfboostsconfig.xml")
+    store_path = os.path.join(perf_dir, "perfconfigstore.xml")
+    for path in (sel_path, boost_path, store_path):
+        if not os.path.isfile(path):
+            raise SystemExit("uniperf-fix: missing base perf config " + path)
+
+    sel_text = read_text(sel_path)
+    new_sel = build_marble_selection(sel_text, read_text(boost_path))
+    if new_sel != sel_text:
+        write_text(sel_path, new_sel)
+        changed.append("generated vendor/etc/perf/perfboostselection.xml (marble ukee entries)")
+
+    store_text = read_text(store_path)
+    new_store = add_marble_wlc_props(store_text)
+    if new_store != store_text:
+        write_text(store_path, new_store)
+        changed.append("updated vendor/etc/perf/perfconfigstore.xml (WLC enable for ukee)")
+
+    # Donor files copied by extract_donor() are adapted in place.
+    target_sys_path = os.path.join(perf_dir, "targetsysnodesconfigs.xml")
+    tb_path = os.path.join(perf_dir, "thermalbreakboostconfig.xml")
+    for path in (target_sys_path, tb_path):
+        if not os.path.isfile(path):
+            raise SystemExit("uniperf-fix: missing donor perf config " + path)
+    target_sys = read_text(target_sys_path)
+    new_target_sys = adapt_target_sysnodes_config(target_sys)
+    if new_target_sys != target_sys:
+        write_text(target_sys_path, new_target_sys)
+        changed.append("adapted vendor/etc/perf/targetsysnodesconfigs.xml (sde-crtc-0 nodes)")
+    thermal = read_text(tb_path)
+    new_thermal = adapt_thermalbreak_config(thermal)
+    if new_thermal != thermal:
+        write_text(tb_path, new_thermal)
+        changed.append("adapted vendor/etc/perf/thermalbreakboostconfig.xml (marble clusters/frequencies)")
+
+    hintmaps_path = os.path.join(root, "odm", "etc", "UniperfHintMapsConfig.xml")
+    if not os.path.isfile(hintmaps_path):
+        raise SystemExit("uniperf-fix: missing odm/etc/UniperfHintMapsConfig.xml")
+    hintmaps = read_text(hintmaps_path)
+    new_hintmaps = patch_uniperf_hintmaps(hintmaps)
+    if new_hintmaps != hintmaps:
+        write_text(hintmaps_path, new_hintmaps)
+        changed.append("patched odm/etc/UniperfHintMapsConfig.xml (qcom mappings)")
+
+    mispeed_path = os.path.join(root, "odm", "etc", "MispeedDeviceConfig.json")
+    new_mispeed = json.dumps(MARBLE_MISPEED, indent=4) + "\n"
+    old_mispeed = read_text(mispeed_path) if os.path.isfile(mispeed_path) else None
+    if old_mispeed != new_mispeed:
+        write_text(mispeed_path, new_mispeed)
+        changed.append("generated odm/etc/MispeedDeviceConfig.json (marble frequencies)")
+
+
 # ------------------------------------------------------------------ main steps
 def apply_labels(root, changed):
     # directories first
@@ -701,6 +1083,10 @@ def prepare_tree(root, skip_extract, args, changed):
     if old_rc != QESDK_RC_DISABLED:
         write_text(rc, QESDK_RC_DISABLED)
         changed.append("disabled vendor/etc/init/qesdk-manager.rc")
+
+    # Adapt/generate the marble (ukee) perf2/uniperf configs before the
+    # --skip-extract validation below checks that all config files exist.
+    apply_perf_config_overrides(root, changed)
 
     if skip_extract:
         # Validate that the files expected from donor extraction are present.
