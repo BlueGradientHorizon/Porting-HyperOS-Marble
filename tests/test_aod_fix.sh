@@ -47,18 +47,32 @@ python3 - "$jar" "$work" <<'PY'
 import os, sys, zipfile
 jar, work = sys.argv[1], sys.argv[2]
 with zipfile.ZipFile(jar) as z:
-    for src, dst in (("prebuilt/linux/aapt2", "aapt2"),
-                     ("prebuilt/android-framework.jar", "android-framework.jar")):
+    names = set(z.namelist())
+    aapt2 = next((p for p in ("prebuilt/linux/aapt2", "prebuilt/linux/aapt2_64")
+                  if p in names), None)
+    framework = next((p for p in ("prebuilt/android-framework.jar",
+                                  "brut/androlib/android-framework.jar") if p in names), None)
+    if aapt2 is None or framework is None:
+        sys.exit("apktool.jar has no linux aapt2/android-framework.jar")
+    for src, dst in ((aapt2, "aapt2"), (framework, "android-framework.jar")):
         with open(os.path.join(work, dst), "wb") as fh:
             fh.write(z.read(src))
 PY
 chmod +x "$work/aapt2"
+mkdir -p "$work/apktool_fw"
+cp "$work/android-framework.jar" "$work/apktool_fw/1.apk"
 
-# apk_tool from the port toolkit layout (TOOLS_DIR/bin/apktool/apktool)
+# apk_tool from the port toolkit layout (TOOLS_DIR/bin/apktool/apktool). Pass the
+# extracted framework via -p: apktool 2.x on CI uses the OS user.home framework
+# cache, which does not have it.
 mkdir -p "$work/tools/bin/apktool"
 cat > "$work/tools/bin/apktool/apktool" <<EOF
 #!/bin/sh
-exec java -jar "$jar" "\$@"
+cmd=\$1; shift
+case \$cmd in
+  d|b|if) exec java -jar "$jar" "\$cmd" -p "$work/apktool_fw" "\$@" ;;
+  *) exec java -jar "$jar" "\$cmd" "\$@" ;;
+esac
 EOF
 chmod +x "$work/tools/bin/apktool/apktool"
 
