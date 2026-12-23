@@ -70,6 +70,13 @@ jobs:
         # AIDL perf2 it defaults to enabled and logs "perf-hal not ready" per SF hint.
         run: bash tests/test_dolphin_fix.sh
 
+      - name: Millet netlink protocol regression test
+        # Marble millet_core.ko registers netlink protocol 30; the donor product
+        # build.prop sets ro.millet.netlink=31, so millet_monitor fails socket
+        # creation and restarts every ~9s. The base zip has no product build.prop,
+        # so millet_fix must fall back to the marble kernel value 30.
+        run: bash tests/test_millet_fix.sh
+
       - name: AOD dither histogram fix regression test
         # Base vendor libdither keeps its IGC histogram thread running in Doze (state 2),
         # waking SurfaceFlinger into a ~543 ms composition loop; aod_dither_fix.py patches

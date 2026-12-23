@@ -506,19 +506,25 @@ PY
 
 # ------------------------------------------------------------------ Millet
 # ro.millet.netlink = the netlink number the kernel registers for Millet (app freezing).
-# Must match the kernel in use. Set to the marble value, and removed from other donor
-# partitions so nothing overrides it (load order: system -> system_ext -> vendor -> odm -> product -> mi_ext).
+# Must match the kernel in use. The marble millet_core.ko calls
+# __netlink_kernel_create(..., 30), while the donor product/etc/build.prop sets 31:
+# libmillet_comm's socket(AF_NETLINK, SOCK_RAW, 31) then fails with
+# EPROTONOSUPPORT and millet_monitor exits/restarts every ~9s. The firmware-only
+# base zip usually has no product build.prop and base vendor/odm carry no key, so
+# fall back to the marble kernel value 30 instead of keeping the donor 31.
+# Remove the key from the other donor partitions so nothing overrides it.
 millet_fix() {
-    local key=ro.millet.netlink val="" src="" f old
+    local key=ro.millet.netlink marble_val=30 val="" src="" f old
     is_true "$MILLET_FIX" || { log "Millet: disabled (MILLET_FIX=false)"; return 0; }
     for f in "$B_FS/product/etc/build.prop" "$B_FS/vendor/build.prop" "$B_FS"/odm/etc/*build.prop; do
         [[ -f $f ]] || continue
         val=$(get_prop "$f" "$key")
-        if [[ -n $val ]]; then src=${f#"$B_FS"/}; break; fi
+        if [[ -n $val ]]; then src="base ${f#"$B_FS"/}"; break; fi
     done
     if [[ -z $val ]]; then
-        log "Millet: $key not found in the marble base (product/vendor/odm), donor value kept"
-        return 0
+        val=$marble_val
+        src="marble millet_core.ko netlink $marble_val"
+        log "Millet: $key not found in the marble base (product/vendor/odm), using marble kernel value $val (millet_core.ko registers netlink $val)"
     fi
     old=$(cat "$P_FS/system/system/build.prop" "$P_FS/system_ext/etc/build.prop" \
               "$P_FS/product/etc/build.prop" "$P_FS/mi_ext/etc/build.prop" 2>/dev/null \
@@ -527,7 +533,7 @@ millet_fix() {
         if [[ -f $f ]]; then sed -i "/^${key//./\\.}=/d" "$f"; fi
     done
     set_prop "$P_FS/product/etc/build.prop" "$key" "$val"
-    ok "Millet: $key = $val (from base $src; donor: ${old:-empty})"
+    ok "Millet: $key = $val (from $src; donor: ${old:-empty})"
     log "Millet: with a custom MELT_URL kernel, this value must match the netlink that kernel registers"
 }
 
