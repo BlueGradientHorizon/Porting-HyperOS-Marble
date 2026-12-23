@@ -46,7 +46,13 @@ run_fix() { # root log [mode]
     local root=$1 logf=$2 mode=${3:-true}
     (
         set -u
-        P_FS="$root"; B_FS="$root/base"; WORK="$work/work"
+        # shellcheck disable=SC2034  # consumed by millet_fix() from port_extras.sh
+        P_FS="$root"
+        # shellcheck disable=SC2034  # consumed by millet_fix() from port_extras.sh
+        B_FS="$root/base"
+        # shellcheck disable=SC2034  # consumed by millet_fix() from port_extras.sh
+        WORK="$work/work"
+        # shellcheck disable=SC2034  # consumed by millet_fix() from port_extras.sh
         MILLET_FIX=$mode
         mkdir -p "$WORK"
         millet_fix
