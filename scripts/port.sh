@@ -2620,6 +2620,7 @@ main() {
     micharge_bridge_fix  # label devices/marble/vendor AIDL IMiCharge bridge
     qspm_fix       # A17 gmscore_app -> vendor_hal_qspmhal_client (Adreno profiles via HIDL QSPM)
     if is_true "$AOD_DITHER_FIX"; then aod_dither_fix; fi  # base vendor libdither: stop IGC dither hist in Doze
+    if is_true "$DOLPHIN_FIX"; then dolphin_fix; fi  # QTI libdolphin: AIDL perf2 absent -> retry spam
     cust_feature_resolve_fix  # A17 donor: allow app domains to find HyperOSCustFeatureResolve
     vendor_hal_note  # A17 donor + base vendor HIDL: missing AIDL instances are reported (after devices/)
     apps_from_url      # Camera from URL (APPS_FROM_URL), overrides debloat, devices/ and the base

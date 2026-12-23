@@ -8,6 +8,7 @@
 #
 #  Fungsi:
 #    fix_aod_overlay            A17 AOD: overlay config_dozeComponent -> MiuiDozeService + dozeSupportsAodWallpaper
+#    dolphin_fix                disable QTI libdolphin.so (AIDL perf2 absent -> perf-hal retry spam)
 #    fix_rro_signatures         re-sign v1-only/unsigned static overlays (Android 16+ requires v2/v3), issue #5
 #    fix_miui_idmap_policy      patch libmiui_runtime idmap policy + force re-sign the MIUI framework overlays
 #    millet_fix                 set ro.millet.netlink to the marble value
@@ -24,6 +25,7 @@
 # =============================================================================
 
 AOD_FIX=${AOD_FIX:-auto}            # auto | true | false
+DOLPHIN_FIX=${DOLPHIN_FIX:-true}
 MILLET_FIX=${MILLET_FIX:-true}
 # UNLOCK_FEATURES (default and format) is declared in the port.sh config block.
 
@@ -348,6 +350,33 @@ PY
     else
         log "idmap: no MIUI framework overlay from the libmiui_runtime list in the port"
     fi
+}
+
+# ------------------------------------------------------------------ Dolphin
+# Qualcomm libdolphin.so is dlopen()ed by SurfaceFlinger (and a few QTI clients)
+# for frame pacing / smart touch / target-FPS perf hints. Its enable flag is read
+# through PerfProxy::perfGetProp -> QTI perf_get_prop; with the AIDL perf2 HAL
+# intentionally absent (a10f7bd) that returns the default "1" and ignores the
+# Android prop vendor.perf.dolphin.enable=0. Every SF hint then logs
+# "Dolphin: perf-hal not ready (rc=-1), retry in 1s" (spam whenever SF composes,
+# notably the AOD loop). Replacing the library with a tiny stub makes dlopen()
+# fail cleanly so SF uses its built-in QtiNullExtension stubs (no hooks, no spam).
+dolphin_fix() {
+    local f n=0
+    if ! is_true "$DOLPHIN_FIX"; then
+        log "dolphin: disabled (DOLPHIN_FIX=$DOLPHIN_FIX)"; return 0
+    fi
+    while IFS= read -r -d '' f; do
+        printf '%s\n' 'dolphin disabled by port build' > "$f" || {
+            warn "dolphin: cannot overwrite $f"; return 1; }
+        n=$((n + 1))
+        log "dolphin: stubbed $f"
+    done < <(find "$P_FS/system_ext" "$P_FS/system" "$P_FS/product" \
+                  -type f -name libdolphin.so -print0 2>/dev/null || true)
+    if [[ $n -eq 0 ]]; then
+        log "dolphin: libdolphin.so not in the port, skipped"; return 0
+    fi
+    ok "dolphin: libdolphin.so disabled in $n file(s) (SF falls back to QtiNullExtension)"
 }
 
 # ------------------------------------------------------------------ AOD

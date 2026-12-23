@@ -65,6 +65,11 @@ jobs:
           fi
           bash tests/test_overlay_sign.sh
 
+      - name: Dolphin perf library disable regression test
+        # QTI libdolphin reads vendor.perf.dolphin.enable through perf_get_prop; without
+        # AIDL perf2 it defaults to enabled and logs "perf-hal not ready" per SF hint.
+        run: bash tests/test_dolphin_fix.sh
+
       - name: AOD dither histogram fix regression test
         # Base vendor libdither keeps its IGC histogram thread running in Doze (state 2),
         # waking SurfaceFlinger into a ~543 ms composition loop; aod_dither_fix.py patches
