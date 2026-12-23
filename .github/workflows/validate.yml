@@ -65,6 +65,28 @@ jobs:
           fi
           bash tests/test_overlay_sign.sh
 
+      - name: AOD dither histogram fix regression test
+        # Base vendor libdither keeps its IGC histogram thread running in Doze (state 2),
+        # waking SurfaceFlinger into a ~543 ms composition loop; aod_dither_fix.py patches
+        # Dither::setDisplayState so the histogram stops in Doze as well.
+        run: bash tests/test_aod_dither_fix.sh
+
+      - name: A17 AOD doze overlay regression test
+        # Android 17 SystemUI drives the MIUIAod plugin (DozeHost fade animations, 10 s timeout)
+        # only from MiuiDozeService; base overlays point at the AOSP DozeService.
+        run: |
+          set -euo pipefail
+          if ! { command -v apksigner && command -v zipalign && command -v keytool && command -v java; } >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq apksigner zipalign default-jre-headless >/dev/null
+          fi
+          sha=523b0f6378e77e9e93ba6e15a064f45b26274eab
+          jar="${RUNNER_TEMP}/apktool.jar"
+          if [ ! -f "$jar" ]; then
+            curl -fsSL --retry 3 -o "$jar" "https://raw.githubusercontent.com/toraidl/hyperos_port/${sha}/bin/apktool/apktool.jar"
+          fi
+          APKTOOL_JAR="$jar" bash tests/test_aod_fix.sh
+
       - name: MIUI idmap policy / WebView regression test
         # Android 17: libmiui_runtime zygote idmap policy (signature) vs OMS for test-signed
         # MIUI framework overlays (no signature) made AssetManager.isUpToDate() false and

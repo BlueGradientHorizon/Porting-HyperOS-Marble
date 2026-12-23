@@ -7,7 +7,7 @@
 #    P_FS B_FS TOOLS_DIR WORK SCRIPT_DIR
 #
 #  Fungsi:
-#    fix_aod_overlay            DevicesAndroidOverlay -> SystemUI DozeService (when the donor has no com.miui.aod)
+#    fix_aod_overlay            A17 AOD: overlay config_dozeComponent -> MiuiDozeService + dozeSupportsAodWallpaper
 #    fix_rro_signatures         re-sign v1-only/unsigned static overlays (Android 16+ requires v2/v3), issue #5
 #    fix_miui_idmap_policy      patch libmiui_runtime idmap policy + force re-sign the MIUI framework overlays
 #    millet_fix                 set ro.millet.netlink to the marble value
@@ -351,66 +351,128 @@ PY
 }
 
 # ------------------------------------------------------------------ AOD
-# The marble DevicesAndroidOverlay points to com.miui.aod/...DozeService. If the donor ROM
-# does not ship com.miui.aod, that component is missing -> AOD/doze breaks. Toraidl switches
-# to the SystemUI DozeService. Auto mode: patch only when needed.
+# A17 SystemUI drives the MIUIAod plugin lifecycle (DozeHost enter/hide fade
+# animations, MiuiShowStyleController 10 s AOD timeout, onDreamingStarted /
+# onSystemUIAction) only from com.android.keyguard.doze.MiuiDozeService. The
+# marble base DevicesAndroidOverlay/FrameworksResCommon_Sys point
+# config_dozeComponent at the AOSP com.android.systemui.doze.DozeService (or at
+# com.miui.aod.doze.DozeService), so the plugin only gets onCreate/setDozeRequester
+# (no fade, no timeout, and "requested error2" on wake). Point config_dozeComponent
+# at MiuiDozeService when the donor SystemUI ships it; otherwise fall back to the
+# SystemUI DozeService. Also set config_dozeSupportsAodWallpaper=true in
+# DevicesAndroidOverlay: framework-res defaults it to false, A17 CN overlays set true.
 fix_aod_overlay() {
-    local apk pkgs dec out n=0 f
+    local f apk dec out rc sui target=com.android.systemui/com.android.systemui.doze.DozeService
+    local n=0 pkgs="" skip_aod=0
     if [[ $AOD_FIX == false ]]; then log "AOD: disabled (AOD_FIX=false)"; return 0; fi
-    apk=$(find "$P_FS/product" -type f -name DevicesAndroidOverlay.apk 2>/dev/null | head -n1 || true)
-    if [[ -z $apk ]]; then log "AOD: DevicesAndroidOverlay.apk not in the port, skipped"; return 0; fi
 
-    if ! python3 - "$apk" 2>/dev/null <<'PY'
-import sys, zipfile
-needle = "com.miui.aod.doze.DozeService"
-data = zipfile.ZipFile(sys.argv[1]).read("resources.arsc")
-sys.exit(0 if needle.encode() in data or needle.encode("utf-16-le") in data else 1)
-PY
-    then
-        log "AOD: overlay does not reference the com.miui.aod DozeService, no patch needed"
-        return 0
-    fi
-
-    if [[ $AOD_FIX == auto ]]; then
-        pkgs=$(python3 "$SCRIPT_DIR/apk_index.py" "$P_FS" | cut -f1 || true)
-        if grep -qx 'com.miui.aod' <<< "$pkgs"; then
-            ok "AOD: donor has com.miui.aod, the marble overlay is used as-is (AOD_FIX=true to force a patch)"
-            return 0
-        fi
-        log "AOD: donor has no com.miui.aod -> overlay pointed at the SystemUI DozeService"
-    fi
-
-    # HyperOS 2/3: doze lives in SystemUI as com.android.keyguard.doze.MiuiDozeService
-    # (HyperOS-Port-Python); older SystemUI: com.android.systemui.doze.DozeService (hyperos_port)
-    local target=com.android.systemui/com.android.systemui.doze.DozeService sui
-    sui=$(find "$P_FS/system_ext" "$P_FS/product" -type f \( -name 'MiuiSystemUI.apk' -o -name 'SystemUI.apk' \) 2>/dev/null | head -n1 || true)
+    # HyperOS 2/3/4: doze lives in SystemUI as com.android.keyguard.doze.MiuiDozeService;
+    # older SystemUI only has com.android.systemui.doze.DozeService.
+    sui=$(find "$P_FS/system_ext" "$P_FS/product" -type f \
+              \( -name 'MiuiSystemUI.apk' -o -name 'SystemUI.apk' \) 2>/dev/null | head -n1 || true)
     if [[ -n $sui ]] && python3 - "$sui" <<'PY'
 import sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
-sys.exit(0 if any(b"Lcom/android/keyguard/doze/MiuiDozeService;" in z.read(n) for n in z.namelist() if n.endswith(".dex")) else 1)
+sys.exit(0 if any(b"Lcom/android/keyguard/doze/MiuiDozeService;" in z.read(n)
+                   for n in z.namelist() if n.endswith(".dex")) else 1)
 PY
     then target=com.android.systemui/com.android.keyguard.doze.MiuiDozeService; fi
     log "AOD: doze target = $target"
-    dec="$WORK/aod_overlay"; out="$WORK/DevicesAndroidOverlay.patched.apk"
-    rm -rf "$dec" "$out"
-    if ! apk_tool d "$apk" "$dec"; then
-        tail -n 15 "$WORK/apktool.log" >&2
-        warn "AOD: overlay decode failed, marble overlay kept"; return 0
+
+    # Legacy donor without MiuiDozeService: if the donor ships com.miui.aod, its
+    # DozeService (pointed at by the marble overlay) is valid and left alone in auto mode.
+    if [[ $target == *systemui.doze.DozeService && $AOD_FIX == auto ]]; then
+        pkgs=$(python3 "$SCRIPT_DIR/apk_index.py" "$P_FS" | cut -f1 || true)
+        if grep -qx 'com.miui.aod' <<< "$pkgs"; then skip_aod=1; fi
     fi
-    while IFS= read -r f; do
-        sed -i "s|com\.miui\.aod/com\.miui\.aod\.doze\.DozeService|$target|g" "$f"
+
+    for f in DevicesAndroidOverlay.apk FrameworksResCommon_Sys.apk; do
+        apk=$(find "$P_FS/product" -type f -name "$f" 2>/dev/null | head -n1 || true)
+        if [[ -z $apk ]]; then log "AOD: $f not in the port, skipped"; continue; fi
+        if [[ $skip_aod -eq 1 ]]; then
+            log "AOD: donor has com.miui.aod, $f kept as-is (AOD_FIX=true to force a patch)"
+            continue
+        fi
+        dec="$WORK/aod_overlay_${f%.apk}"; out="$WORK/${f%.apk}.patched.apk"
+        rm -rf "$dec" "$out"
+        if ! apk_tool d "$apk" "$dec"; then
+            tail -n 15 "$WORK/apktool.log" >&2
+            warn "AOD: $f decode failed, kept as-is"; continue
+        fi
+        rc=0
+        python3 - "$dec" "$target" "$f" <<'PY' || rc=$?
+import glob
+import os
+import re
+import sys
+
+dec, target, name = sys.argv[1], sys.argv[2], sys.argv[3]
+changed = False
+pat = re.compile(r'(<string name="config_dozeComponent">)[^<]*(</string>)')
+for fn in sorted(glob.glob(os.path.join(dec, "res", "values*", "*.xml"))):
+    s = open(fn, encoding="utf-8").read()
+    ns = pat.sub(lambda m: m.group(1) + target + m.group(2), s)
+    if ns != s:
+        open(fn, "w", encoding="utf-8").write(ns)
+        changed = True
+
+if name == "DevicesAndroidOverlay.apk":
+    vals = os.path.join(dec, "res", "values")
+    os.makedirs(vals, exist_ok=True)
+    bf = os.path.join(vals, "bools.xml")
+    s = open(bf, encoding="utf-8").read() if os.path.isfile(bf) else \
+        '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n</resources>\n'
+    if re.search(r'<bool name="config_dozeSupportsAodWallpaper">(.*?)</bool>', s, re.S):
+        ns = re.sub(r'(<bool name="config_dozeSupportsAodWallpaper">).*?(</bool>)',
+                    lambda m: m.group(1) + "true" + m.group(2), s, count=1, flags=re.S)
+    elif 'name="config_dozeSupportsAodWallpaper"' in s:
+        ns = s
+    else:
+        ns = s.replace("</resources>",
+                       '    <bool name="config_dozeSupportsAodWallpaper">true</bool>\n</resources>', 1)
+    if ns != s:
+        open(bf, "w", encoding="utf-8").write(ns)
+        changed = True
+    pf = os.path.join(vals, "public.xml")
+    if os.path.isfile(pf):
+        ps = open(pf, encoding="utf-8").read()
+        if 'name="config_dozeSupportsAodWallpaper"' not in ps:
+            ids = [int(x, 16) for x in re.findall(
+                r'<public type="bool" name="[^"]+" id="(0x[0-9a-fA-F]+)"', ps)]
+            nid = (max(ids) + 1) if ids else 0x7f020000
+            ps = ps.replace(
+                "</resources>",
+                '    <public type="bool" name="config_dozeSupportsAodWallpaper" id="0x%08x" />\n</resources>' % nid, 1)
+            open(pf, "w", encoding="utf-8").write(ps)
+            changed = True
+
+if changed:
+    # aapt2 rejects the private framework interpolator ref as @android:...; @*android:... works.
+    for fn in glob.glob(os.path.join(dec, "res", "anim*", "*.xml")):
+        s = open(fn, encoding="utf-8").read()
+        ns = s.replace("@android:interpolator/decelerate_quart",
+                       "@*android:interpolator/decelerate_quart")
+        if ns != s:
+            open(fn, "w", encoding="utf-8").write(ns)
+    sys.exit(0)
+sys.exit(3)
+PY
+        if [[ $rc -eq 3 ]]; then
+            log "AOD: $f already up to date"; continue
+        elif [[ $rc -ne 0 ]]; then
+            warn "AOD: $f value edit failed, kept as-is"; continue
+        fi
+        rm -rf "$dec/original"
+        if ! apk_tool b "$dec" "$out"; then
+            tail -n 15 "$WORK/apktool.log" >&2
+            warn "AOD: $f rebuild failed, kept as-is"; continue
+        fi
+        apk_sign "$out"
+        cp -f "$out" "$apk"
         n=$((n + 1))
-    done < <(grep -rlF 'com.miui.aod.doze.DozeService' "$dec" --include='*.xml' 2>/dev/null || true)
-    if [[ $n -eq 0 ]]; then
-        warn "AOD: DozeService string not found in the decoded XML, overlay kept"; return 0
-    fi
-    if ! apk_tool b "$dec" "$out"; then
-        tail -n 15 "$WORK/apktool.log" >&2
-        warn "AOD: overlay rebuild failed, marble overlay kept"; return 0
-    fi
-    apk_sign "$out"
-    cp -f "$out" "$apk"
-    ok "AOD: $(basename "$apk") patched ($n XML files), DozeService -> $target"
+        ok "AOD: $f patched, config_dozeComponent -> $target"
+    done
+    if [[ $n -gt 0 ]]; then ok "AOD: $n overlay(s) patched"; fi
 }
 
 # ------------------------------------------------------------------ Millet
