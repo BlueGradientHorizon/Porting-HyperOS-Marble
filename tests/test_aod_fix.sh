@@ -206,13 +206,13 @@ check "legacy SystemUI: config_dozeComponent -> SystemUI DozeService" \
     grep -q '<string name="config_dozeComponent">com.android.systemui/com.android.systemui.doze.DozeService</string>' \
         "$work/old/dec_dev/res/values/strings.xml"
 
-# A17 AOD brightness features must ship in the marble device_features sources.
+# A17 AOD brightness features must stay disabled in the marble device_features sources.
 for xml in marble.xml marblein.xml; do
     f="$repo/devices/marble/product/etc/device_features/$xml"
-    check "$xml enables support_special_localized_aod_brightness" \
-        grep -q '<bool name="support_special_localized_aod_brightness">true</bool>' "$f"
-    check "$xml enables is_aod_normal_brightness" \
-        grep -q '<bool name="is_aod_normal_brightness">true</bool>' "$f"
+    check "$xml disables support_special_localized_aod_brightness" \
+        grep -q '<bool name="support_special_localized_aod_brightness">false</bool>' "$f"
+    check "$xml disables is_aod_normal_brightness" \
+        grep -q '<bool name="is_aod_normal_brightness">false</bool>' "$f"
 done
 
 exit "$fail"

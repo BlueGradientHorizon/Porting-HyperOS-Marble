@@ -140,9 +140,9 @@
     <bool name="support_aod_aon">true</bool>
     <bool name="support_aod_fullscreen">true</bool>
     <!-- Whether support use full aod brightness to set aod brightness -->
-    <bool name="support_special_localized_aod_brightness">true</bool>
+    <bool name="support_special_localized_aod_brightness">false</bool>
     <!-- Whether support use normal brightness to set aod brightness -->
-    <bool name="is_aod_normal_brightness">true</bool>
+    <bool name="is_aod_normal_brightness">false</bool>
     <!-- whether support double tap to wake up device -->
     <bool name="support_gesture_wakeup">true</bool>
     <!-- whether support keycode_goto_dismiss -->

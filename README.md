@@ -18,6 +18,16 @@ All fixes are developed on the `untested` branch first. Only after a fix is veri
 - A base ROM whose firmware anti-rollback is not older than the phone's (`fastboot getvar anti` -> `device_anti` input).
 - A way back: the official marble fastboot ROM (MiFlash) or a full backup, in case the port does not boot.
 
+## Additional fixes
+
+### AOD KeepOn (`aodkeepon`)
+
+`aodkeepon` is a separate LSPosed module for classic Always-On Display on Android 17 donors running on the Android 15 base. It is maintained in its own repository: [bluegradienthorizon/aodkeepon](https://github.com/bluegradienthorizon/aodkeepon). It fixes AOD visibility in `DOZE_SUSPEND`, the wake black gap, HBM call ordering (purple tint), automatic LBM/HBM brightness by the ambient-light sensor, the clock slide-down and doze lifecycle/fade compatibility.
+
+- **Where to look for the module:** the [bluegradienthorizon/aodkeepon](https://github.com/bluegradienthorizon/aodkeepon) repository — download the ready-to-install KernelSU module and follow its README.
+- **How to install:** install the KernelSU module zip from that repository in the KernelSU manager and reboot. Then open LSPosed, enable the `aodkeepon` module with scopes `system` and `com.android.systemui`, and reboot again to apply the hooks.
+- **Requirements:** KernelSU and LSPosed (through Zygisk Next). Detailed information (hooks, AOD call ordering, automatic brightness, limitations and companion setup) is in the repository README.
+
 ## How it works
 
 In short, the ported ROM is put together from two ROMs:
