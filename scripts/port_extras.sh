@@ -17,6 +17,7 @@
 #    disable_setupwizard_pai    skip the Google SetupWizard "More apps" (Play VPA/PAI) step
 #    fix_provision_pai_overlay  static RRO on com.android.provision: no Play final hold / PAI-VPA installs
 #    extra_props                extra props borrowed from CraftyOS RC1.0, issue yudharn/Porting-HyperOS-Marble#9 (EXTRA_PROPS=true default)
+#    memory_extension_fix       disable the donor ExtM memory extension (4 GB) by default
 #    hide_ai_key                hide the donor "AI button" Settings entry, issue yudharn/Porting-HyperOS-Marble#6
 #    drop_rear_screen           drop the donor rear-screen payload, issue yudharn/Porting-HyperOS-Marble#7
 #    drop_autoinstall_packages  drop Play Auto Install (PAI/VPA) stubs and configs (android.autoinstalls.config.*)
@@ -27,6 +28,7 @@
 AOD_FIX=${AOD_FIX:-auto}            # auto | true | false
 DOLPHIN_FIX=${DOLPHIN_FIX:-true}
 MILLET_FIX=${MILLET_FIX:-true}
+MEMORY_EXTENSION=${MEMORY_EXTENSION:-true}  # true (default): force persist.miui.extm.enable=0 | off/keep donor
 # UNLOCK_FEATURES (default and format) is declared in the port.sh config block.
 
 # ------------------------------------------------------------------ helper APK
@@ -740,6 +742,33 @@ material_props() {
         set_port_prop "${kv%%=*}" "${kv#*=}"
     done
     ok "material props: Advanced textures + Visual style enabled (donor API ${sdk:-unknown}, base blur=${blur:-unset})"
+}
+
+# ------------------------------------------------------------------ Memory extension (ExtM) off by default
+# The donor enables Xiaomi's ExtM swap file (/data/extm/extm_file) on the very first
+# boot: product/etc/build.prop and system_ext/etc/build.prop set
+# persist.miui.extm.enable=1, and system_perf_init reads perfinit.conf (extm_on=1)
+# plus perfinit_bdsize_zram.conf (def_bdsize=4.0 for the 12 GB RAM / 256 GB flash
+# marble -> bdsize=4096, shown in Settings as "4.0 GB"). It is purely a virtual-memory
+# feature that costs /data space and swap I/O; keep it off unless the user turns it on.
+# MEMORY_EXTENSION=off keeps the donor value.
+memory_extension_fix() {
+    local mode=${MEMORY_EXTENSION,,} key=persist.miui.extm.enable
+    case $mode in
+        ""|true|1|yes|on) ;;
+        false|0|no|off)
+            log "memory extension: kept (MEMORY_EXTENSION=$MEMORY_EXTENSION)"
+            return 0 ;;
+        *)
+            warn "memory extension: MEMORY_EXTENSION '$MEMORY_EXTENSION' unknown (true|false), skipped"
+            return 0 ;;
+    esac
+    if [[ ! -f $P_FS/product/etc/build.prop ]]; then
+        warn "memory extension: $P_FS/product/etc/build.prop does not exist, skipped"
+        return 0
+    fi
+    set_port_prop "$key" 0
+    ok "memory extension: disabled by default ($key=0; ExtM swap file is not set up on first boot)"
 }
 
 # ------------------------------------------------------------------ Extra props borrowed from CraftyOS RC1.0 (issue yudharn/Porting-HyperOS-Marble#9)

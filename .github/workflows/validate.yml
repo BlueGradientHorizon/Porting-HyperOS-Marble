@@ -218,6 +218,11 @@ jobs:
       - name: Extra props (borrowed from CraftyOS) regression test
         run: bash tests/test_extra_props.sh
 
+      - name: Memory extension (ExtM) disabled by default regression test
+        # Donor build.prop enables ExtM on first boot; system_perf_init picks the 4 GB
+        # default (perfinit_bdsize_zram.conf def_bdsize=4.0 for 12 GB + 256 GB).
+        run: bash tests/test_memory_extension.sh
+
       - name: Stock Gboard / camera defaults regression test
         # Default-installed stock Gboard and camera replacement with no workflow input/toggle.
         run: bash tests/test_default_apps.sh
