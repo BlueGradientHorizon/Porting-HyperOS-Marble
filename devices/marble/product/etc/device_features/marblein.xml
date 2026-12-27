@@ -148,7 +148,7 @@
     <!-- whether support keycode_goto_dismiss -->
     <bool name="aod_support_keycode_goto_dismiss">true</bool>
     <!-- whether only support keycode goto -->
-    <bool name="is_only_support_keycode_goto">true</bool>
+    <bool name="is_only_support_keycode_goto">false</bool>
     <!--whether the device supports screen paper mode-->
     <bool name="support_screen_paper_mode">true</bool>
 <!-- MIUI END -->

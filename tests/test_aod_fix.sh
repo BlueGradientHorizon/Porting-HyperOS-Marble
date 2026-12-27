@@ -213,6 +213,8 @@ for xml in marble.xml marblein.xml; do
         grep -q '<bool name="support_special_localized_aod_brightness">false</bool>' "$f"
     check "$xml disables is_aod_normal_brightness" \
         grep -q '<bool name="is_aod_normal_brightness">false</bool>' "$f"
+    check "$xml disables is_only_support_keycode_goto" \
+        grep -q '<bool name="is_only_support_keycode_goto">false</bool>' "$f"
 done
 
 exit "$fail"
