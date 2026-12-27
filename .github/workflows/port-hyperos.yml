@@ -175,7 +175,7 @@ env:
   MILLET_FIX: "true"           # set ro.millet.netlink to the marble value
   RECOVERY_SUPER: raw          # INSTALLER=ours only: raw = images/super.img | zst = compressed
   SUPER_SINGLE: "true"         # INSTALLER=base: single images/super.img (raw) | false = super.img.0..8 like the base zip
-  GBOARD_PACKAGE: com.charlie.android.inputmethod.latin   # package expected from the default stock Gboard APK
+  GBOARD_PACKAGE: com.google.android.inputmethod.latin   # package expected from the donor stock / fallback stock Gboard
   # from the base ROM: overlay = Devices* + Aosp/Miui framework, Settings, biometric, telephony (like toraidl)
   REPLACE_FROM_BASE: "device_features displayconfig overlay camera misound biometric"
   DEBLOAT_PRESET: none         # debloat from debloat_packages.txt only (safe = + remove every data-app)

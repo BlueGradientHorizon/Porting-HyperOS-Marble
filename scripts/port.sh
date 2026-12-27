@@ -50,9 +50,9 @@ SUPER_SINGLE=${SUPER_SINGLE:-true}         # INSTALLER=base: true = single image
 RECOVERY_IMG=${RECOVERY_IMG:-}              # optional: URL/path of a custom recovery.img (OrangeFox etc.)
 MELT_URL=${MELT_URL-https://github.com/BlueGradientHorizon/android_kernel_xiaomi_marble/releases/download/Melt-marble-v5.3/Melt-marble-v5.3-multi.zip} # URL/path of a Melt-like AnyKernel3 installer zip (kernel Image, modules, dtb/dtbo); empty = stock base kernel
 INCLUDE_KERNELSU=${INCLUDE_KERNELSU:-true}  # add KernelSU LKM to boot.img ramdisk via official ksud boot-patch + system ksud bootstrap (false = no KernelSU)
-GBOARD_APK=${GBOARD_APK:-https://github.com/Yudharmdn/boot-melt-rebase/releases/download/boot-melt-rebase/LatinImeGoogle.apk}  # default stock Gboard installed as a system keyboard
+GBOARD_APK=${GBOARD_APK:-https://github.com/BlueGradientHorizon/hyperos-porting-apks/raw/refs/heads/main/com.google.android.inputmethod.latin.apkm}  # stock Gboard fallback (APKM bundle, base+splits) used only when the donor has no Gboard
 GBOARD_DIR=${GBOARD_DIR:-product/app/LatinImeGoogle}
-GBOARD_PACKAGE=${GBOARD_PACKAGE:-com.charlie.android.inputmethod.latin}   # package expected from GBOARD_APK
+GBOARD_PACKAGE=${GBOARD_PACKAGE:-com.google.android.inputmethod.latin}   # package expected from GBOARD_APK / donor
 ZIP_LEVEL=${ZIP_LEVEL:-1}
 KEEP_DOWNLOADS=${KEEP_DOWNLOADS:-false}
 DEBLOAT_PACKAGES_FILE=${DEBLOAT_PACKAGES_FILE:-}   # default: <repo>/debloat_packages.txt
@@ -1486,10 +1486,8 @@ eu_fixes() {
 patch_port_resources() {
     local item f src
     DEBLOAT_KEEP=$(debloat_keep)
-    if [[ -n $GBOARD_APK ]]; then
-        add_gboard
-        DEBLOAT_KEEP+=" $GBOARD_DIR ${GBOARD_DIR##*/} $GBOARD_PACKAGE ${GBOARD_PKG_REAL:-}"
-    fi
+    add_gboard
+    DEBLOAT_KEEP+=" $GBOARD_DIR ${GBOARD_DIR##*/} $GBOARD_PACKAGE ${GBOARD_PKG_REAL:-} ${GBOARD_DONOR_DIR:-}"
     if [[ -n ${DEBLOAT_KEEP// /} ]]; then log "debloat keep: $DEBLOAT_KEEP"; fi
     for item in $REPLACE_FROM_BASE; do
         case $item in
@@ -1561,14 +1559,44 @@ patch_port_resources() {
     report_google
 }
 
-# Gboard as a system app. It becomes the default keyboard if other system keyboards
-# (Sogou/Baidu) are debloated: Android picks the remaining system IME on first boot.
+# Gboard: keep the donor stock Gboard untouched when present; otherwise install the
+# stock Gboard from GBOARD_APK (single APK or bundle with splits) as a system keyboard.
+# It becomes the default keyboard if other system keyboards (Sogou/Baidu) are debloated:
+# Android picks the remaining system IME on first boot.
 add_gboard() {
-    local src dst="$P_FS/$GBOARD_DIR" name pkg n
+    local src dst="$P_FS/$GBOARD_DIR" name pkg n=0 d kind dir tmp
+    local -a dirs=()
+    local idx="$WORK/gboard_index.tsv"
     name=${GBOARD_DIR##*/}
+    GBOARD_DONOR_DIR=
+    python3 "$SCRIPT_DIR/apk_index.py" "$P_FS" > "$idx" 2>/dev/null || : > "$idx"
+    mapfile -t dirs < <(awk -F'\t' -v p="$GBOARD_PACKAGE" '$1 == p {print $2}' "$idx")
+    if [[ ${#dirs[@]} -gt 0 ]]; then
+        dir=${dirs[0]}
+        for d in "${dirs[@]}"; do
+            if [[ $d == "$GBOARD_DIR" ]]; then dir=$d; break; fi
+        done
+        for d in "${dirs[@]}"; do
+            [[ $d == "$dir" ]] && continue
+            rm -rf "${P_FS:?}/$d"
+            warn "Gboard: duplicate donor copy in $d removed (kept $dir)"
+        done
+        GBOARD_PKG_REAL=$GBOARD_PACKAGE
+        GBOARD_DONOR_DIR=$dir
+        ok "Gboard: donor stock $GBOARD_PACKAGE kept in $dir"
+        return 0
+    fi
+    if [[ -z ${GBOARD_APK:-} ]]; then warn "Gboard: not in the donor and GBOARD_APK is empty, skipped"; return 0; fi
     if [[ ! -d $P_FS/${GBOARD_DIR%%/*} ]]; then warn "Gboard: partition ${GBOARD_DIR%%/*} missing, skipped"; return 0; fi
     src=$(fetch "$GBOARD_APK" "$WORK/dl" "$name.apk")
-    pkg=$(python3 "$SCRIPT_DIR/apk_index.py" --apk "$src")
+    tmp="$WORK/gboard_app"; rm -rf "$tmp"; mkdir -p "$tmp"
+    kind=$(python3 "$SCRIPT_DIR/apk_bundle.py" "$src" "$tmp" base)
+    case ${kind%% *} in
+        apk) ;;
+        bundle) log "Gboard: GBOARD_APK is a bundle: base + ${kind#* } splits" ;;
+        *) die "GBOARD_APK is not a valid APK/bundle (AndroidManifest unreadable)" ;;
+    esac
+    pkg=$(python3 "$SCRIPT_DIR/apk_index.py" --apk "$tmp/base.apk")
     [[ -n $pkg ]] || die "GBOARD_APK is not a valid APK (AndroidManifest unreadable)"
     if [[ $pkg != "$GBOARD_PACKAGE" ]]; then
         warn "Gboard: APK package '$pkg', not $GBOARD_PACKAGE (installing anyway)"
@@ -1577,37 +1605,26 @@ add_gboard() {
     # drop any other copy of this package so PackageManager sees a single Gboard
     python3 "$SCRIPT_DIR/apk_index.py" "$P_FS" 2>/dev/null | awk -F'\t' -v p="$pkg" '$1 == p {print $2}' \
         > "$WORK/gboard_dirs.txt" || true
-    local d
     while IFS= read -r d; do
         [[ -n $d && $d != "$GBOARD_DIR" ]] || continue
         rm -rf "${P_FS:?}/$d"
         warn "Gboard: duplicate copy in $d removed"
     done < "$WORK/gboard_dirs.txt"
-    rm -rf "$dst"; mkdir -p "$dst"
-    cp -f "$src" "$dst/$name.apk"
-    chmod 0644 "$dst/$name.apk"
+    rm -rf "${P_FS:?}/$GBOARD_DIR"; mkdir -p "$dst"
+    cp -f "$tmp/base.apk" "$dst/$name.apk"
+    for d in "$tmp"/*.apk; do
+        [[ -e $d && $d != "$tmp/base.apk" ]] || continue
+        cp -f "$d" "$dst/"
+    done
+    chmod 0644 "$dst"/*.apk
     # native libs extracted into lib/arm64 so it runs even if the APK libs are compressed
-    # (uses python zipfile: unzip exits 1 on APKs with a v2/v3 signature block)
-    n=$(python3 - "$src" "$dst" <<'PY'
-import os, sys, zipfile
-src, dst = sys.argv[1], sys.argv[2]
-abis = {"arm64-v8a": "arm64", "armeabi-v7a": "arm"}
-n = 0
-with zipfile.ZipFile(src) as z:
-    for info in z.infolist():
-        parts = info.filename.split("/")
-        if len(parts) == 3 and parts[0] == "lib" and parts[1] in abis and parts[2].endswith(".so"):
-            out = os.path.join(dst, "lib", abis[parts[1]])
-            os.makedirs(out, exist_ok=True)
-            with open(os.path.join(out, parts[2]), "wb") as f:
-                f.write(z.read(info))
-            os.chmod(os.path.join(out, parts[2]), 0o644)
-            n += 1
-print(n)
-PY
-)
+    # (splits can also carry native libs; apk_bundle.py keeps them beside the base)
+    for d in "$dst"/*.apk; do
+        n=$(( n + $(apps_extract_libs "$d" "$dst") ))
+    done
     log "Gboard: $n native libs extracted into $GBOARD_DIR/lib"
     ok "Gboard: $pkg -> $GBOARD_DIR/$name.apk ($(( $(stat -c%s "$src") / 1048576 )) MB)"
+    rm -rf "$tmp"
 }
 
 # info: Google apps present in the ported ROM (CN donor ROMs usually lack a full Play Store/GMS)
@@ -1629,7 +1646,7 @@ report_google() {
 }
 
 # warn if all keyboards were removed (initial setup needs a keyboard for the Wi-Fi password)
-IME_PACKAGES="com.charlie.android.inputmethod.latin com.sohu.inputmethod.sogou.xiaomi com.sohu.inputmethod.sogou com.baidu.input_mi \
+IME_PACKAGES="com.sohu.inputmethod.sogou.xiaomi com.sohu.inputmethod.sogou com.baidu.input_mi \
 com.iflytek.inputmethod.miui com.google.android.inputmethod.latin com.android.inputmethod.latin \
 com.touchtype.swiftkey com.samsung.android.honeyboard"
 check_ime_left() {
@@ -1639,7 +1656,7 @@ check_ime_left() {
         if in_list "$p" "$IME_PACKAGES $gb"; then echo "$p"; fi; done | sort -u | tr '\n' ' ')
     if [[ -n ${left// /} ]]; then
         ok "remaining keyboards: $left"
-        if [[ -n $GBOARD_APK && $(wc -w <<< "$left") -gt 1 ]] && in_list "$gb" "$left"; then
+        if [[ -n ${GBOARD_PKG_REAL:-} && $(wc -w <<< "$left") -gt 1 ]] && in_list "$gb" "$left"; then
             warn "other system keyboards besides Gboard remain ($left). The first boot default may not be Gboard; debloat the other keyboards so Gboard is surely the default"
         fi
     else

@@ -9,7 +9,7 @@ trap 'rm -rf "$work"' EXIT
 fail=0
 check() { local d=$1; shift; if "$@" >/dev/null 2>&1; then echo "ok: $d"; else echo "FAIL: $d"; fail=1; fi; }
 
-GBOARD_URL="https://github.com/Yudharmdn/boot-melt-rebase/releases/download/boot-melt-rebase/LatinImeGoogle.apk"
+GBOARD_URL="https://github.com/BlueGradientHorizon/hyperos-porting-apks/raw/refs/heads/main/com.google.android.inputmethod.latin.apkm"
 
 # defaults without any env override
 unset YOUTUBE_APK YOUTUBE_MUSIC_APK GALLERY_APK MEDIAEDITOR_APK CAMERA_APK APPS_FROM_URL
@@ -23,9 +23,11 @@ export SCRIPT_DIR
 # shellcheck source=../scripts/port_apps.sh
 source "$repo/scripts/port_apps.sh"
 
-check "port.sh Gboard default URL is stock LatinImeGoogle" grep -qF "$GBOARD_URL" "$repo/scripts/port.sh"
+check "port.sh Gboard default URL is stock Gboard fallback" grep -qF "$GBOARD_URL" "$repo/scripts/port.sh"
 check "port.sh Gboard expected package is stock" \
-    grep -q '^GBOARD_PACKAGE=${GBOARD_PACKAGE:-com.charlie.android.inputmethod.latin}' "$repo/scripts/port.sh"
+    grep -q '^GBOARD_PACKAGE=${GBOARD_PACKAGE:-com.google.android.inputmethod.latin}' "$repo/scripts/port.sh"
+check "port.sh has no modified Gboard package left" \
+    bash -c "! grep -q 'com.charlie.android.inputmethod.latin' '$repo/scripts/port.sh'"
 check "port_apps.sh has no YouTube/Morphe/Gallery/MediaEditor defaults" \
     bash -c "! grep -qE 'YOUTUBE_APK|YOUTUBE_MUSIC_APK|morphe|Morphe|GALLERY_APK|MEDIAEDITOR_APK|gallery|mediaeditor' '$repo/scripts/port_apps.sh'"
 
@@ -48,8 +50,8 @@ APPS_FROM_URL=false apps_from_url > "$work/apps-off.out"
 check "APPS_FROM_URL=false disables URL installs" \
     bash -c "! grep -q '^INSTALL ' '$work/apps-off.out'"
 
-# add_gboard(): installs the APK, extracts native libs, removes duplicate package copies
-python3 - "$work/fake_gboard.apk" <<'PY'
+# add_gboard(): keep donor stock Gboard, or install fallback APK / bundle with splits
+python3 - "$work/fake_gboard.apk" "$work/fake_split.apk" "$work/fake_bundle.apk" <<'PY'
 import struct, sys, zipfile
 
 def spool(strings):
@@ -64,39 +66,89 @@ def spool(strings):
                        hsize + 4 * len(strings), 0)
     return head + struct.pack("<%dI" % len(strings), *offs) + data
 
-strings = ["manifest", "package", "com.charlie.android.inputmethod.latin"]
-pool = spool(strings)
-attr = struct.pack("<IIIHBBI", 0xffffffff, 1, 2, 8, 0, 3, 2)
-ext = struct.pack("<IIHHHHHH", 0xffffffff, 0, 20, 20, 1, 0, 0, 0)
-node = struct.pack("<II", 1, 0)
-elem = struct.pack("<HHI", 0x0102, 16, 8 + len(node) + len(ext) + len(attr)) + node + ext + attr
-manifest = struct.pack("<HHI", 0x0003, 8, 8 + len(pool) + len(elem)) + pool + elem
-with zipfile.ZipFile(sys.argv[1], "w") as z:
-    z.writestr("AndroidManifest.xml", manifest)
-    z.writestr("lib/arm64-v8a/libgboard_test.so", b"fake")
+def make_apk(path, lib):
+    strings = ["manifest", "package", "com.google.android.inputmethod.latin"]
+    pool = spool(strings)
+    attr = struct.pack("<IIIHBBI", 0xffffffff, 1, 2, 8, 0, 3, 2)
+    ext = struct.pack("<IIHHHHHH", 0xffffffff, 0, 20, 20, 1, 0, 0, 0)
+    node = struct.pack("<II", 1, 0)
+    elem = struct.pack("<HHI", 0x0102, 16, 8 + len(node) + len(ext) + len(attr)) + node + ext + attr
+    manifest = struct.pack("<HHI", 0x0003, 8, 8 + len(pool) + len(elem)) + pool + elem
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("AndroidManifest.xml", manifest)
+        z.writestr("lib/arm64-v8a/" + lib, b"fake")
+
+make_apk(sys.argv[1], "libgboard_test.so")
+make_apk(sys.argv[2], "libgboard_split.so")
+with zipfile.ZipFile(sys.argv[3], "w") as z:
+    z.write(sys.argv[1], "base.apk")
+    z.write(sys.argv[2], "split_config.hdpi.apk")
+    z.writestr("info.json", "{}")
 PY
-P_FS="$work/fs"
-mkdir -p "$P_FS/product/app/OldGboard" "$work/dl"
-cp "$work/fake_gboard.apk" "$P_FS/product/app/OldGboard/Gboard.apk"
 eval "$(sed -n '/^add_gboard()/,/^}/p' "$repo/scripts/port.sh")"
-fetch() { echo "$1"; }
 # shellcheck disable=SC2034  # consumed by the evaluated add_gboard()
-GBOARD_APK="$work/fake_gboard.apk"
-# shellcheck disable=SC2034
 GBOARD_DIR=product/app/LatinImeGoogle
 # shellcheck disable=SC2034
-GBOARD_PACKAGE=com.charlie.android.inputmethod.latin
+GBOARD_PACKAGE=com.google.android.inputmethod.latin
+
+# 1. donor stock Gboard is kept, duplicate donor copy dropped, no download
+P_FS="$work/fs_donor"
+mkdir -p "$P_FS/product/app/LatinImeGoogle" "$P_FS/product/app/OldGboard" "$work/dl_donor"
+cp "$work/fake_gboard.apk" "$P_FS/product/app/LatinImeGoogle/LatinImeGoogle.apk"
+cp "$work/fake_gboard.apk" "$P_FS/product/app/OldGboard/Gboard.apk"
+fetch() { printf 'FETCH %s\n' "$1"; echo "$1"; }
 # shellcheck disable=SC2034
-WORK="$work/gboard_work"; mkdir -p "$WORK"
-add_gboard > "$work/gboard.out" 2>&1
-check "Gboard APK installed as system app" \
+GBOARD_APK="$work/fake_gboard.apk"
+# shellcheck disable=SC2034
+WORK="$work/gboard_donor_work"; mkdir -p "$WORK"
+add_gboard > "$work/gboard_donor.out" 2>&1
+check "donor stock Gboard kept in place" \
     test -s "$P_FS/product/app/LatinImeGoogle/LatinImeGoogle.apk"
-check "Gboard native lib extracted" \
+check "donor duplicate Gboard copy removed" test ! -e "$P_FS/product/app/OldGboard"
+check "donor duplicate warning logged" \
+    grep -q 'Gboard: duplicate donor copy in product/app/OldGboard removed' "$work/gboard_donor.out"
+check "donor stock Gboard kept message logged" \
+    grep -q 'Gboard: donor stock com.google.android.inputmethod.latin kept in product/app/LatinImeGoogle' "$work/gboard_donor.out"
+check "donor stock Gboard does not download fallback" \
+    bash -c "! grep -q '^FETCH ' '$work/gboard_donor.out'"
+check "donor stock Gboard package recorded" test "$GBOARD_PKG_REAL" = "com.google.android.inputmethod.latin"
+check "donor stock Gboard dir recorded" test "$GBOARD_DONOR_DIR" = "product/app/LatinImeGoogle"
+
+# 2. donor without Gboard gets the fallback single APK and native libs
+P_FS="$work/fs_apk"
+mkdir -p "$P_FS/product/app" "$work/dl_apk"
+fetch() { echo "$1"; }
+# shellcheck disable=SC2034
+GBOARD_APK="$work/fake_gboard.apk"
+# shellcheck disable=SC2034
+WORK="$work/gboard_apk_work"; mkdir -p "$WORK"
+add_gboard > "$work/gboard_apk.out" 2>&1
+check "fallback Gboard APK installed as system app" \
+    test -s "$P_FS/product/app/LatinImeGoogle/LatinImeGoogle.apk"
+check "fallback Gboard native lib extracted" \
     test -s "$P_FS/product/app/LatinImeGoogle/lib/arm64/libgboard_test.so"
-check "Gboard duplicate package copy removed" test ! -e "$P_FS/product/app/OldGboard"
-check "Gboard duplicate warning logged" grep -q 'Gboard: duplicate copy in product/app/OldGboard removed' "$work/gboard.out"
-check "Gboard package recorded for debloat keep" test "$GBOARD_PKG_REAL" = "com.charlie.android.inputmethod.latin"
-check "Gboard success logged" grep -q 'Gboard: com.charlie.android.inputmethod.latin -> product/app/LatinImeGoogle/LatinImeGoogle.apk' "$work/gboard.out"
+check "fallback Gboard success logged" \
+    grep -q 'Gboard: com.google.android.inputmethod.latin -> product/app/LatinImeGoogle/LatinImeGoogle.apk' "$work/gboard_apk.out"
+
+# 3. donor without Gboard gets the fallback bundle base + splits and all native libs
+P_FS="$work/fs_bundle"
+mkdir -p "$P_FS/product/app" "$work/dl_bundle"
+fetch() { echo "$1"; }
+# shellcheck disable=SC2034
+GBOARD_APK="$work/fake_bundle.apk"
+# shellcheck disable=SC2034
+WORK="$work/gboard_bundle_work"; mkdir -p "$WORK"
+add_gboard > "$work/gboard_bundle.out" 2>&1
+check "fallback Gboard bundle base installed" \
+    test -s "$P_FS/product/app/LatinImeGoogle/LatinImeGoogle.apk"
+check "fallback Gboard bundle split installed" \
+    test -s "$P_FS/product/app/LatinImeGoogle/split_config.hdpi.apk"
+check "fallback Gboard bundle base lib extracted" \
+    test -s "$P_FS/product/app/LatinImeGoogle/lib/arm64/libgboard_test.so"
+check "fallback Gboard bundle split lib extracted" \
+    test -s "$P_FS/product/app/LatinImeGoogle/lib/arm64/libgboard_split.so"
+check "fallback Gboard bundle logged" \
+    grep -q 'Gboard: GBOARD_APK is a bundle: base + 1 splits' "$work/gboard_bundle.out"
 
 # Workflow: no Gboard/YouTube/YOUTUBE branding inputs or toggles, input cap stays <= 25
 python3 - "$repo/.github/workflows/port-hyperos.yml" <<'PY'
@@ -110,7 +162,7 @@ for bad in ("gboard", "youtube", "ytmusic", "yt_music", "rom_author", "gallery",
 assert "gboard_apk_url" not in text
 assert "inputs.youtube" not in text.lower() and "inputs.gboard" not in text.lower()
 assert "GBOARD_APK: ${{" not in text
-assert "GBOARD_PACKAGE: com.charlie.android.inputmethod.latin" in text
+assert "GBOARD_PACKAGE: com.google.android.inputmethod.latin" in text
 assert "ROM_AUTHOR" not in text
 assert "GALLERY_APK" not in text and "MEDIAEDITOR_APK" not in text
 print("ok: no Gboard/YouTube/branding workflow options, %d inputs" % len(names))
