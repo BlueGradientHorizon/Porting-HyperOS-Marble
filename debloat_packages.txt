@@ -121,6 +121,8 @@ MiConnectService                           | HyperConnect
 LinkToWindows
 MiShare                                    | Mi Share / Quick Share
 MiMover                                    | Mi Mover
+com.miui.huanji                            | Mi Mover
+com.xiaomi.gamecenter                      | XiaoMi Games
 MiService                                  | Services & Feedback
 MiuiBugReport
 # MiuiCompass
