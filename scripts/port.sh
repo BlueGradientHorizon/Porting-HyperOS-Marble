@@ -61,6 +61,7 @@ DEBLOAT_SAFE_KEEP=${DEBLOAT_SAFE_KEEP:-"MIUIGallery"}  # data-app folders not re
 FIT_FALLBACK_EROFS=${FIT_FALLBACK_EROFS:-false}  # true: super does not fit -> vendor/odm become EROFS automatically. false: build fails with a clear message
 IORAPD=${IORAPD:-auto}                      # persist.sys.stability.PrereadEnable: auto = false for A17 donors (no /dev/iorap_dev) | off = always false | keep = donor value
 AOD_DITHER_FIX=${AOD_DITHER_FIX:-true}      # base vendor libdither: stop IGC dither histogram in Doze (no ~543 ms SF composition loop in AOD)
+AOD_SF_FLAG_FIX=${AOD_SF_FLAG_FIX:-true}    # A17 donor libmisurfaceflinger: deliver MI_LAYER_AOD to the base HWC/kernel (AOD exit NOLP)
 SHARED_LIB_FIX=${SHARED_LIB_FIX:-auto}      # A17 strict multiArch check: auto = legacy <library> mapping for 64-bit-only shared-library APKs | true | false
 EXTRACT_EROFS=${EXTRACT_EROFS:-}           # optional: a newer extract.erofs (tried first)
 WORK=${WORK:-$PWD/work}
@@ -1850,6 +1851,25 @@ aod_dither_fix() {
     ok "aod-dither-fix: IGC dither histogram stops in Doze"
 }
 
+# A17 donor SurfaceFlinger: updateMiFodFlag() sets the MI_LAYER_AOD bit in the
+# z-order high byte only for layers of type 0x13 ("AOD"), a layer HyperOS 4
+# SystemUI no longer creates. The base A15 HWC/SDM then forwards 0x10 instead
+# of 0x14 to mi_fod_sync_info and msm_drm.ko treats every commit as AOD exit
+# (early NOLP on wake). See scripts/aod_sf_flag_fix.py.
+aod_sf_flag_fix() {
+    local logf="$WORK/aod_sf_flag_fix.log" line
+    if ! python3 "$SCRIPT_DIR/aod_sf_flag_fix.py" "$P_FS" > "$logf" 2>&1; then
+        cat "$logf" >&2
+        die "aod-sf-flag-fix: cannot patch system_ext libmisurfaceflinger.so (do not flash this build)"
+    fi
+    while IFS= read -r line; do log "$line"; done < "$logf"
+    if grep -q 'skipped' "$logf"; then
+        warn "aod-sf-flag-fix: skipped (system_ext libmisurfaceflinger.so missing)"
+        return 0
+    fi
+    ok "aod-sf-flag-fix: MI_LAYER_AOD reaches the base HWC/kernel"
+}
+
 # A17 donor: HyperOSCustFeatureResolve lives in system_server and is labelled
 # hyperos_cust_feature_resolve_service in system_ext, but the donor policy only
 # grants find to untrusted_app_all. Platform/vendor app domains get SELinux
@@ -2637,6 +2657,7 @@ main() {
     micharge_bridge_fix  # label devices/marble/vendor AIDL IMiCharge bridge
     qspm_fix       # A17 gmscore_app -> vendor_hal_qspmhal_client (Adreno profiles via HIDL QSPM)
     if is_true "$AOD_DITHER_FIX"; then aod_dither_fix; fi  # base vendor libdither: stop IGC dither hist in Doze
+    if is_true "$AOD_SF_FLAG_FIX"; then aod_sf_flag_fix; fi  # A17 donor SF: deliver MI_LAYER_AOD to base HWC/kernel
     if is_true "$DOLPHIN_FIX"; then dolphin_fix; fi  # QTI libdolphin: AIDL perf2 absent -> retry spam
     cust_feature_resolve_fix  # A17 donor: allow app domains to find HyperOSCustFeatureResolve
     vendor_hal_note  # A17 donor + base vendor HIDL: missing AIDL instances are reported (after devices/)

@@ -83,6 +83,12 @@ jobs:
         # Dither::setDisplayState so the histogram stops in Doze as well.
         run: bash tests/test_aod_dither_fix.sh
 
+      - name: AOD SurfaceFlinger MI_LAYER_AOD regression test
+        # A17 donor libmisurfaceflinger sets MI_LAYER_AOD only for a layer named "AOD",
+        # which HyperOS 4 SystemUI no longer creates; aod_sf_flag_fix.py makes
+        # updateMiFodFlag deliver the bit for all output layers while AOD is active.
+        run: bash tests/test_aod_sf_flag_fix.sh
+
       - name: A17 AOD doze overlay regression test
         # Android 17 SystemUI drives the MIUIAod plugin (DozeHost fade animations, 10 s timeout)
         # only from MiuiDozeService; base overlays point at the AOSP DozeService.
