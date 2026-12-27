@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Regression test for the HyperOSCustFeatureResolve SELinux fix:
 # scripts/cust_feature_resolve_fix.py adds service_manager find rules for the
-# platform/vendor domains that hit "denied { find }" and removes stale
-# precompiled policies so init compiles the updated system_ext CIL.
+# platform/vendor domains that hit "denied { find }", skips domains that are
+# not declared in the donor policy (so secilc does not fail at boot) and
+# removes stale precompiled policies so init compiles the updated system_ext
+# CIL.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
@@ -31,12 +33,31 @@ domains=(
 )
 
 root="$work/b"
-mkdir -p "$root/system_ext/etc/selinux" "$root/vendor/etc/selinux" "$root/odm/etc/selinux"
+mkdir -p "$root/system/system/etc/selinux" "$root/system_ext/etc/selinux" \
+         "$root/vendor/etc/selinux" "$root/odm/etc/selinux" "$root/product/etc/selinux"
 cat > "$root/system_ext/etc/selinux/system_ext_sepolicy.cil" <<'EOF'
 (type hyperos_cust_feature_resolve_service)
 (roletype object_r hyperos_cust_feature_resolve_service)
 (allow untrusted_app_all hyperos_cust_feature_resolve_service (service_manager (find)))
 EOF
+cat > "$root/system/system/etc/selinux/plat_sepolicy.cil" <<'EOF'
+(type mediaprovider)
+(type mediaprovider_app)
+(type network_stack)
+(type secure_element)
+(type rkpdapp)
+(type vendor_qti_embmssl_app)
+(type vendor_wlc_app)
+(type vendor_qtidataservices_app)
+(type vendor_qcc_app)
+(type vendor_qti_poweroffalarm_app)
+(type vendor_location_app)
+(type vendor_powermodule_app)
+(type vendor_xpanprovider_app)
+EOF
+printf '(type cameramind_app)\n' > "$root/product/etc/selinux/product_sepolicy.cil"
+printf '(type vendor_timeservice_app)\n' > "$root/vendor/etc/selinux/vendor_sepolicy.cil"
+# mosey_app is intentionally absent (as in the Chinese OS4.0.37 donor policy)
 touch "$root/vendor/etc/selinux/precompiled_sepolicy" \
       "$root/vendor/etc/selinux/precompiled_sepolicy.plat_sepolicy_and_mapping.sha256" \
       "$root/odm/etc/selinux/precompiled_sepolicy" \
@@ -46,10 +67,18 @@ python3 "$repo/scripts/cust_feature_resolve_fix.py" "$root" >"$work/first.out" 2
 check "helper succeeds" test -s "$work/first.out"
 
 for d in "${domains[@]}"; do
+    [[ $d == mosey_app ]] && continue
     check "$d find rule added" \
         grep -qxF "(allow $d hyperos_cust_feature_resolve_service (service_manager (find)))" \
         "$root/system_ext/etc/selinux/system_ext_sepolicy.cil"
 done
+check "undeclared mosey_app rule not added" \
+    bash -c '! grep -qxF "(allow mosey_app hyperos_cust_feature_resolve_service (service_manager (find)))" "$1"' \
+    _ "$root/system_ext/etc/selinux/system_ext_sepolicy.cil"
+check "undeclared mosey_app reported" \
+    grep -q 'not declared in the donor policy: mosey_app' "$work/first.out"
+check "undeclared domain does not mark the whole fix skipped" \
+    bash -c '! grep -q "skipped" "$1"' _ "$work/first.out"
 check "existing untrusted_app_all rule kept" \
     grep -qxF '(allow untrusted_app_all hyperos_cust_feature_resolve_service (service_manager (find)))' \
     "$root/system_ext/etc/selinux/system_ext_sepolicy.cil"
@@ -66,7 +95,7 @@ check "odm precompiled sha marker removed" \
 python3 "$repo/scripts/cust_feature_resolve_fix.py" "$root" >"$work/second.out" 2>&1
 check "second run reports already prepared" grep -q 'already prepared' "$work/second.out"
 check "rule count unchanged on second run" \
-    test "$(grep -cF "hyperos_cust_feature_resolve_service (service_manager (find))" "$root/system_ext/etc/selinux/system_ext_sepolicy.cil")" -eq 17
+    test "$(grep -cF "hyperos_cust_feature_resolve_service (service_manager (find))" "$root/system_ext/etc/selinux/system_ext_sepolicy.cil")" -eq 16
 
 # a policy without the service type is skipped cleanly
 root2="$work/c"

@@ -11,7 +11,11 @@ default value.
 
 Append the missing narrow service_manager find rules to
 system_ext/etc/selinux/system_ext_sepolicy.cil and drop stale precompiled
-policies so init compiles the updated CIL.
+policies so init compiles the updated CIL.  Only domains that are actually
+declared in the donor's SELinux policy are granted a rule: some donors (e.g.
+the Chinese Android 17 build) lack a domain from the list, and adding an
+allow rule for an undeclared type makes secilc fail to resolve the policy at
+boot.
 
 Usage: cust_feature_resolve_fix.py <port_root>
 """
@@ -40,6 +44,17 @@ DOMAINS = (
     "vendor_xpanprovider_app",
 )
 TYPE_RE = re.compile(r"^\(type\s+%s(?:\s|\))" % re.escape(SERVICE_TYPE), re.MULTILINE)
+POLICY_CIL_GLOBS = (
+    "system/system/etc/selinux/*.cil",
+    "system_ext/etc/selinux/*.cil",
+    "product/etc/selinux/*.cil",
+    "vendor/etc/selinux/*.cil",
+    "odm/etc/selinux/*.cil",
+)
+DECL_RE = re.compile(
+    r"^\s*\((?:type|typeattribute|typealias)\s+([A-Za-z0-9_.-]+)(?=[\s\)])",
+    re.MULTILINE,
+)
 PRECOMPILED_GLOBS = (
     "vendor/etc/selinux/precompiled_sepolicy",
     "vendor/etc/selinux/precompiled_sepolicy.*",
@@ -70,6 +85,21 @@ def rule_re(domain):
     )
 
 
+def collect_declared_types(root):
+    declared = set()
+    for pattern in POLICY_CIL_GLOBS:
+        for path in sorted(glob.glob(os.path.join(root, pattern))):
+            # userdebug_plat_sepolicy.cil is not loaded on user builds.
+            if os.path.basename(path).startswith("userdebug_"):
+                continue
+            try:
+                text = read_text(path)
+            except OSError:
+                continue
+            declared.update(DECL_RE.findall(text))
+    return declared
+
+
 def update_policy(root):
     path = os.path.join(root, "system_ext", "etc", "selinux", "system_ext_sepolicy.cil")
     if not os.path.isfile(path):
@@ -80,9 +110,17 @@ def update_policy(root):
         print("cust-feature-fix: %s type not in system_ext policy, skipped" % SERVICE_TYPE)
         return []
 
+    declared = collect_declared_types(root)
+    undeclared = [domain for domain in DOMAINS if domain not in declared]
+    if undeclared:
+        print("cust-feature-fix: rule not added, domain not declared in the donor policy: %s"
+              % ", ".join(undeclared))
+
     missing = []
     missing_domains = []
     for domain in DOMAINS:
+        if domain in undeclared:
+            continue
         if not rule_re(domain).search(text):
             missing_domains.append(domain)
             missing.append("(allow %s %s (service_manager (find)))" % (domain, SERVICE_TYPE))
