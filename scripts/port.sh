@@ -61,6 +61,7 @@ DEBLOAT_SAFE_KEEP=${DEBLOAT_SAFE_KEEP:-"MIUIGallery"}  # data-app folders not re
 FIT_FALLBACK_EROFS=${FIT_FALLBACK_EROFS:-false}  # true: super does not fit -> vendor/odm become EROFS automatically. false: build fails with a clear message
 IORAPD=${IORAPD:-auto}                      # persist.sys.stability.PrereadEnable: auto = false for A17 donors (no /dev/iorap_dev) | off = always false | keep = donor value
 AOD_DITHER_FIX=${AOD_DITHER_FIX:-true}      # base vendor libdither: stop IGC dither histogram in Doze (no ~543 ms SF composition loop in AOD)
+SDM_POWER_OFF_MODE_CHANGE_FIX=${SDM_POWER_OFF_MODE_CHANGE_FIX:-true}  # base vendor composer-service: reject HWC mode changes while display is not ON (AOD wake stuck at 60 Hz)
 AOD_SF_FLAG_FIX=${AOD_SF_FLAG_FIX:-true}    # A17 donor libmisurfaceflinger: deliver MI_LAYER_AOD to the base HWC/kernel (AOD exit NOLP)
 SHARED_LIB_FIX=${SHARED_LIB_FIX:-auto}      # A17 strict multiArch check: auto = legacy <library> mapping for 64-bit-only shared-library APKs | true | false
 EXTRACT_EROFS=${EXTRACT_EROFS:-}           # optional: a newer extract.erofs (tried first)
@@ -1851,6 +1852,27 @@ aod_dither_fix() {
     ok "aod-dither-fix: IGC dither histogram stops in Doze"
 }
 
+# Base vendor composer-service: HWCDisplay::SetActiveConfigWithConstraints()
+# returns HWC::Error::NONE without applying the config when display power mode
+# is Off/Doze/DozeSuspend. A17 SF trusts the success and finalizes the mode as
+# active; after AOD wake SF thinks 120 Hz while the panel is on the old 60 Hz
+# config (animations run at half speed) until a later mode switch. Reject
+# non-ON requests so SF drops the desired mode and re-applies it on wake.
+# See scripts/sdm_power_off_mode_change_fix.py.
+sdm_power_off_mode_change_fix() {
+    local logf="$WORK/sdm_power_off_mode_change_fix.log" line
+    if ! python3 "$SCRIPT_DIR/sdm_power_off_mode_change_fix.py" "$B_FS" > "$logf" 2>&1; then
+        cat "$logf" >&2
+        die "sdm-power-off-mode-change-fix: cannot patch vendor composer-service (do not flash this build)"
+    fi
+    while IFS= read -r line; do log "$line"; done < "$logf"
+    if grep -q 'skipped' "$logf"; then
+        warn "sdm-power-off-mode-change-fix: skipped (vendor composer-service missing)"
+        return 0
+    fi
+    ok "sdm-power-off-mode-change-fix: HWC mode changes rejected while display is not ON"
+}
+
 # A17 donor SurfaceFlinger: updateMiFodFlag() sets the MI_LAYER_AOD bit in the
 # z-order high byte only for layers of type 0x13 ("AOD"), a layer HyperOS 4
 # SystemUI no longer creates. The base A15 HWC/SDM then forwards 0x10 instead
@@ -2657,6 +2679,7 @@ main() {
     micharge_bridge_fix  # label devices/marble/vendor AIDL IMiCharge bridge
     qspm_fix       # A17 gmscore_app -> vendor_hal_qspmhal_client (Adreno profiles via HIDL QSPM)
     if is_true "$AOD_DITHER_FIX"; then aod_dither_fix; fi  # base vendor libdither: stop IGC dither hist in Doze
+    if is_true "$SDM_POWER_OFF_MODE_CHANGE_FIX"; then sdm_power_off_mode_change_fix; fi  # base composer-service: reject mode changes while display not ON (AOD wake 60 Hz)
     if is_true "$AOD_SF_FLAG_FIX"; then aod_sf_flag_fix; fi  # A17 donor SF: deliver MI_LAYER_AOD to base HWC/kernel
     if is_true "$DOLPHIN_FIX"; then dolphin_fix; fi  # QTI libdolphin: AIDL perf2 absent -> retry spam
     cust_feature_resolve_fix  # A17 donor: allow app domains to find HyperOSCustFeatureResolve

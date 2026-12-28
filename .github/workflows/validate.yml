@@ -207,6 +207,12 @@ jobs:
         # from vendor_hal_qspmhal_client; add it so Adreno app profiles work.
         run: bash tests/test_qspm_fix.sh
 
+      - name: SDM power-off mode change regression test
+        # Base composer-service accepts SetActiveConfigWithConstraints while the
+        # display is Off/Doze but does not apply the config; A17 SF finalizes it
+        # as active and leaves the panel stuck at 60 Hz after AOD wake.
+        run: bash tests/test_sdm_power_off_mode_change_fix.sh
+
       - name: HyperOSCustFeatureResolve SELinux find regression test
         # A17 donor system_ext policy only grants find to untrusted_app_all;
         # add narrow allow rules for the platform/vendor app domains and drop
