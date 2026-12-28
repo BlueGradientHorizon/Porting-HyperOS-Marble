@@ -2699,6 +2699,7 @@ main() {
     disable_setupwizard_pai  # hide Play "More apps" (VPA/PAI) screen during Google SetupWizard
     extra_props       # extra props borrowed from CraftyOS RC1.0 (issue yudharn/Porting-HyperOS-Marble#9, EXTRA_PROPS=off|true, default true)
     memory_extension_fix  # donor enables ExtM (4 GB) on first boot: force persist.miui.extm.enable=0
+    privacy_display_fix  # donor privacy-display prop: force ro.sf.support_privacy_shield=false (no hardware on marble)
     hide_ai_key        # marble has no AI key: hide the donor Settings entry (issue yudharn/Porting-HyperOS-Marble#6)
     drop_rear_screen   # marble has no second display: drop the donor rear-screen app (issue yudharn/Porting-HyperOS-Marble#7)
     cellbroadcast_from_base  # donor without the cell broadcast receiver -> take the base one (issue #3)

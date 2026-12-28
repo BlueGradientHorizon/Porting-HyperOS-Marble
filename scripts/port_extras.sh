@@ -18,6 +18,7 @@
 #    fix_provision_pai_overlay  static RRO on com.android.provision: no Play final hold / PAI-VPA installs
 #    extra_props                extra props borrowed from CraftyOS RC1.0, issue yudharn/Porting-HyperOS-Marble#9 (EXTRA_PROPS=true default)
 #    memory_extension_fix       disable the donor ExtM memory extension (4 GB) by default
+#    privacy_display_fix        hide the donor Xiaomi Privacy Display entry (marble has no privacy display hardware)
 #    hide_ai_key                hide the donor "AI button" Settings entry, issue yudharn/Porting-HyperOS-Marble#6
 #    drop_rear_screen           drop the donor rear-screen payload, issue yudharn/Porting-HyperOS-Marble#7
 #    drop_autoinstall_packages  drop Play Auto Install (PAI/VPA) stubs and configs (android.autoinstalls.config.*)
@@ -569,6 +570,7 @@ MATERIAL_PROPS=${MATERIAL_PROPS:-auto}     # auto = Android 16+ donor with a blu
 SETUPWIZARD_PAI_FIX=${SETUPWIZARD_PAI_FIX:-true}  # true | false: hide the SetupWizard "More apps" (Play VPA/PAI) step
 PROVISION_PAI_FIX=${PROVISION_PAI_FIX:-true}      # true | false: static RRO on com.android.provision (no Play final hold / PAI-VPA installs)
 AI_KEY_FIX=${AI_KEY_FIX:-auto}             # auto = marble only: hide the donor "AI button" Settings entry
+PRIVACY_DISPLAY_FIX=${PRIVACY_DISPLAY_FIX:-auto}  # auto = marble only: force ro.sf.support_privacy_shield=false
 CELLBROADCAST_FROM_BASE=${CELLBROADCAST_FROM_BASE:-auto}  # auto = donor without the cell broadcast receiver -> take the base one
 EXTRA_PROPS=${EXTRA_PROPS:-true}         # true (default) | off: append extra props borrowed from CraftyOS RC1.0 (issue yudharn/Porting-HyperOS-Marble#9)
 
@@ -769,6 +771,45 @@ memory_extension_fix() {
     fi
     set_port_prop "$key" 0
     ok "memory extension: disabled by default ($key=0; ExtM swap file is not set up on first boot)"
+}
+
+# ------------------------------------------------------------------ Xiaomi Privacy Display (anti-peeping)
+# A donor from a device with a hardware privacy display (e.g. Xiaomi 18 Pro,
+# hongkong_global OS4.0.8.0.XFRMIXM) sets ro.sf.support_privacy_shield=true in
+# product/etc/build.prop. Android 17 Settings (PrivacyDisplayPreferenceController)
+# and SecurityCenter (PeepProtectionBannerProvider, PeepProtectionPageProvider)
+# read that prop as the hardware gate, so marble (no privacy display panel) still
+# shows the "Xiaomi Privacy Display" entry in Privacy & protection. The prop is
+# ro.* and read once from build.prop at boot, so it has to be forced to false in
+# the image instead of resetprop at runtime.
+# PRIVACY_DISPLAY_FIX: auto = marble only | true | false
+privacy_display_fix() {
+    local mode=${PRIVACY_DISPLAY_FIX,,} key=ro.sf.support_privacy_shield ek f cur n=0
+    case $mode in
+        ""|auto) mode=auto ;;
+        true|1|yes|on) mode=true ;;
+        false|0|no|off) log "privacy display: disabled (PRIVACY_DISPLAY_FIX=$PRIVACY_DISPLAY_FIX)"; return 0 ;;
+        *) warn "privacy display: PRIVACY_DISPLAY_FIX '$PRIVACY_DISPLAY_FIX' unknown (auto|true|false), using auto"; mode=auto ;;
+    esac
+    if [[ $mode == auto && $TARGET_DEVICE != marble ]]; then
+        log "privacy display: auto only applies to marble (TARGET_DEVICE=$TARGET_DEVICE), skipped"
+        return 0
+    fi
+    ek=${key//./\\.}
+    while IFS= read -r -d '' f; do
+        grep -qE "^${ek}=" "$f" || continue
+        cur=$(get_prop "$f" "$key")
+        if [[ ${cur,,} == false ]]; then
+            log "privacy display: $key already false in ${f#"$P_FS"/}"
+            continue
+        fi
+        set_prop "$f" "$key" false
+        ok "privacy display: $key=${cur:-unset} -> false in ${f#"$P_FS"/} (marble has no privacy display hardware)"
+        n=$((n + 1))
+    done < <(find "$P_FS" -type f -name '*build.prop' -print0 2>/dev/null)
+    if [[ $n -eq 0 ]]; then
+        log "privacy display: $key is not enabled in the port build.prop files, nothing to hide"
+    fi
 }
 
 # ------------------------------------------------------------------ Extra props borrowed from CraftyOS RC1.0 (issue yudharn/Porting-HyperOS-Marble#9)

@@ -235,6 +235,11 @@ jobs:
         # default (perfinit_bdsize_zram.conf def_bdsize=4.0 for 12 GB + 256 GB).
         run: bash tests/test_memory_extension.sh
 
+      - name: Xiaomi Privacy Display hidden on marble regression test
+        # A donor from a privacy-display device sets ro.sf.support_privacy_shield=true;
+        # marble has no such hardware, so force it to false to hide the Settings entry.
+        run: bash tests/test_privacy_display.sh
+
       - name: Stock Gboard / camera defaults regression test
         # Default-installed stock Gboard and camera replacement with no workflow input/toggle.
         run: bash tests/test_default_apps.sh

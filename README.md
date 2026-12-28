@@ -149,6 +149,7 @@ These live in the `env:` block of `.github/workflows/port-hyperos.yml` (the defa
 | `MATERIAL_PROPS` | `auto` | writes the HyperOS 4 material props (`persist.sys.background_blur_*`, `persist.sys.advanced_visual_release`, `persist.sys.bionic_material_supported`) into `product/etc/build.prop`: `auto` only for Android 16+ donors with a blur-capable base, `true` always, `false` off. The workflow input `material_props` sets this |
 | `EXTRA_PROPS` | `true` | a set of extra props borrowed from the CraftyOS RC1.0 reference build (issue yudharn/Porting-HyperOS-Marble#9): `true` applies only the safe subset (scheduler/affinity/minfree, perf HAL/input boost, audio HIFI/offload, haptics), `off` leaves the build unchanged, and the not-recommended/risky props are never added (privapp=log, debug.*, thermal limit, density 440, hibernate, display cwb/svi, safemedia bypass, SF timers, branding). The workflow input `extra_props` sets this |
 | `AI_KEY_FIX` | `auto` | sets `input_shortcut_support_ai_key=false` in the donor `mi_ext` cust features so Settings hides the **AI button** row: `auto` for marble only, `true` always, `false` off. Environment only: GitHub caps the dispatch form at 25 inputs, so the form has no field for it |
+| `PRIVACY_DISPLAY_FIX` | `auto` | forces `ro.sf.support_privacy_shield=false` in every port `build.prop` that enables it, so Settings/SecurityCenter hide the **Xiaomi Privacy Display** / anti-peeping entry on marble (no privacy display hardware): `auto` for marble only, `true` always, `false` off. Environment only, same 25-input cap |
 | `CELLBROADCAST_FROM_BASE` | `auto` | copies `com.android.cellbroadcastreceiver` (and its privapp allowlist) from the base when the donor only ships the cell broadcast service: `auto`, `true`, `false`. Environment only, same 25-input cap |
 
 The camera link in the defaults points to the `Yudharmdn/boot-melt-rebase` release, the stock Gboard fallback link points to `BlueGradientHorizon/hyperos-porting-apks`, and the kernel installer default is the direct `Melt-marble-v5.3-multi.zip` release asset URL (any other source can be substituted in `melt_url`). The links are checked in stage 0/7, so a dead link fails the build in seconds instead of after 20 minutes. Links must be direct HTTP(S) URLs; Google Drive or MediaFire share pages are not supported (the HTML page would be downloaded instead of the file). There is also `APPS_FORCE=true` (script only) to install an APK whose package name is not the expected one, and `CHROME_FORCE=true` to install Chrome even when the Trichrome version does not match (it will not run).
@@ -235,6 +236,12 @@ persist.sys.bionic_material_supported=true
 Settings lists an **AI button** row that is removed only when `SettingsFeatures.SUPPORT_AI_KEY_FUNCTION` is false. That flag comes from the donor `mi_ext` cust feature `input_shortcut_support_ai_key`, which is `true` there. marble (POCO F5) has no AI key, so the row opens a page for hardware that does not exist.
 
 `hide_ai_key` (`AI_KEY_FIX=auto`) sets `input_shortcut_support_ai_key` to `false` in `mi_ext/product/etc/cust_features/device_features.xml` (only that file, the sibling cust XML files stay untouched). The other AI gates (`ai_settings`, `ai_button`) already come from the base `marble.xml` with `support_ai_task=false`. `true`/`false` force or disable it.
+
+### Xiaomi Privacy Display Settings entry
+
+A donor from a phone with the hardware privacy display (for example `hongkong_global` OS4.0.8.0.XFRMIXM for Xiaomi 18 Pro) sets `ro.sf.support_privacy_shield=true` in `product/etc/build.prop`. Android 17 Settings (`PrivacyDisplayPreferenceController`) and SecurityCenter (`PeepProtectionBannerProvider`, `PeepProtectionPageProvider`) use that prop as the hardware capability flag, so the **Xiaomi Privacy Display** row still appears under Privacy & protection on marble even though it has no such panel.
+
+`privacy_display_fix` (`PRIVACY_DISPLAY_FIX=auto`) rewrites every port `build.prop` that carries the key to `ro.sf.support_privacy_shield=false`; it is an `ro.*` prop read at boot, so it has to be fixed in the image. `true`/`false` force or disable it. On an existing install that is already booted, the KSU module `hide-xiaomi-privacy-display` does the same at runtime via `resetprop`.
 
 ### Donor rear-screen payload
 
@@ -481,7 +488,7 @@ scripts/lp_tool.py                   reads super & payload.bin metadata
 scripts/fstab_patch.py               patches fstab
 scripts/prop_merge.py                merges marble props into the port
 scripts/prop_effective.py            shows which props actually apply at boot (init load order)
-scripts/port_extras.sh               AOD overlay, overlay value merge, static RRO re-signing, MIUI idmap policy, Provision PAI overlay, Millet, device_features unlock, material props, AI key, rear screen, cell broadcast, files from base
+scripts/port_extras.sh               AOD overlay, overlay value merge, static RRO re-signing, MIUI idmap policy, Provision PAI overlay, Millet, device_features unlock, material props, privacy display, AI key, rear screen, cell broadcast, files from base
 scripts/provision_pai_overlay.py     builds the ProvisionPaiFix static RRO from the donor Provision.apk raw wizard scripts
 scripts/port_arch64.sh               64-bit-only donor fixes on top of the 64-32 marble vendor (ARCH64_FIX) + experimental 32-bit runtime overlay (ARCH64_RUNTIME)
 scripts/port_gms.sh                  copies Play Services / GSF / Play Store from the base when the donor has none
@@ -514,6 +521,7 @@ tests/test_shared_lib_fix.sh          regression test for the multiArch 64-bit-o
 tests/test_launcher_home.sh           regression test for ro.miui.product.home vs the installed launcher (Recents)
 tests/test_material_props.sh          regression test for the HyperOS 4 material props (Advanced textures / Visual style)
 tests/test_ai_key.sh                  regression test for hiding the AI button cust feature
+tests/test_privacy_display.sh         regression test for forcing ro.sf.support_privacy_shield=false on marble
 tests/test_rear_screen.sh             regression test for dropping the donor rear-screen payload
 tests/test_cellbroadcast.sh           regression test for copying the cell broadcast receiver from the base
 tests/test_vendor_hal_note.sh         regression test for the AIDL-vs-HIDL warnings (IR, vibrator)
